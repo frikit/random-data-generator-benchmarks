@@ -1,0 +1,72 @@
+# Methodology
+
+The benchmarks answer separate questions rather than collapsing unlike work into one leaderboard: how fast one
+value is made, how fast an object is filled from its types (structural), how fast an object is filled with
+realistic values (semantic), and how fast a batch is made. Each row compares libraries doing the same work.
+
+## The workloads
+
+- **One value** (`ValueBenchmark`): a first name, an email address, a street address, a full name, a phone number,
+  in each library's US English data (`Locale.US`; kotlin-faker's default, `en`). jfairy has no single-value call (`person().getFirstName()` builds a whole
+  person), so it is measured with objects only; Mockneat has no phone number.
+- **Structural objects** (`ObjectBenchmark`): the flat `User` (six fields) and the nested `Order` (an id, a
+  `Customer` with an `Address`, a shipping `Address`, three `Line`s), filled from their field types by
+  random-data-generator in structural mode (`ObjectGenerationSemanticMode.STRUCTURAL_ONLY`), Easy Random, k-random,
+  Instancio, PODAM and JavaFixture.
+- **Semantic objects** (`ObjectBenchmark`): the flat `User` with realistic values: random-data-generator's default
+  semantic mode, DataFaker field by field, and jfairy from one `person()`.
+- **Batches** (`BulkBenchmark`): 100 and 1000 flat users, structural and semantic.
+
+## Fairness
+
+- **Prepared once.** Every library's state is built once per JMH thread (`@State(Scope.Thread)`), the way its
+  documentation prepares it for repeated use, and only the generation is measured: random-data-generator reuses
+  its `ObjectGenerator`s and `Generator`s, DataFaker and JavaFaker their `Faker`, Easy Random and k-random their
+  instance, Instancio a prebuilt `Model` (`Instancio.create(type)` would rebuild its specification on every call),
+  PODAM its `PodamFactory`, JavaFixture its `Fixture`, Mockneat its units, jfairy its `Fairy`.
+- **The same objects.** The fixtures are JavaBeans (private fields, getters and setters, a no-argument
+  constructor), the one shape every object library fills with its default strategy: PODAM leaves the fields of a
+  public-field class null, and Easy Random and k-random leave the list of a record empty.
+- **The same sizes.** Left to their defaults, a list would have 2 to 6 elements in Instancio and 1 to 99 in Easy
+  Random, so every library is set to three (`Fixtures.LIST_SIZE`): random-data-generator
+  `collectionSize(3, 3)`, Easy Random and k-random `collectionSizeRange(3, 3)`, Instancio `COLLECTION_MIN_SIZE` and
+  `COLLECTION_MAX_SIZE`, PODAM `setDefaultNumberOfCollectionElements(3)`, JavaFixture `collectionSizeRange(3, 3)`.
+  String lengths cannot be set alike in every library and stay at each library's default, which shows in the B/op
+  column: random-data-generator structural 5 to 20 characters, Easy Random and k-random 1 to 31, Instancio 3 to
+  10, PODAM 10, JavaFixture 128.
+- **Complete results.** `WorkloadTest` calls every benchmark method five times and fails unless every value and
+  String field is not empty, no field is null down to the deepest object, every list has exactly three elements, a
+  batch has its size, no instance and no equal object appears twice in one result, every primitive field takes
+  more than one value, every email address and semantic email has an `@` and no structural one has, and the five
+  results are not all the same. It also checks that every benchmark class JMH lists is one it checks.
+  `scripts/run.sh` runs it before measuring.
+- **Batches by one rule.** A library's own list call on its prepared state where it has one
+  (random-data-generator `generateList`, Easy Random and k-random `objects`, Instancio `ofList(model)`), otherwise a
+  loop of single calls into an `ArrayList`.
+- **Seeds.** random-data-generator, DataFaker, JavaFaker, Easy Random and k-random are seeded with 7; Instancio,
+  PODAM, JavaFixture, kotlin-faker, Mockneat and jfairy run unseeded. A seed on a prepared Instancio model makes
+  every call return the same object, which `WorkloadTest` would refuse.
+- **One class path.** All libraries share one class path, so where two need different versions of a dependency
+  Gradle picks the higher one. As `./gradlew dependencies --configuration runtimeClasspath` resolves them:
+  DataFaker 2.7.0 to 3.0.0 (Easy Random declares 2.7.0); Kotlin's `kotlin-stdlib` and `kotlin-reflect` 2.1.21 to
+  2.3.10 (kotlin-faker declares 2.1.21, k-random brings 2.3.10), and `kotlin-stdlib-jdk7`/`-jdk8` 1.8.0 to 2.1.21;
+  commons-lang3 3.5, 3.11 and 3.12.0 to 3.14.0; classgraph 4.8.164 and 4.8.184 to 4.8.194; objenesis 3.0.1 and 3.5
+  to 3.6; slf4j-api 2.0.11 and 2.0.18 to 2.0.20; jakarta.validation-api 3.0.1 to 3.0.2; jspecify 1.0.0 to 1.0.1.
+  JavaFaker's own snakeyaml, an Android build of 1.23, is replaced by snakeyaml 2.7 in `build.gradle.kts`.
+
+## The protocol
+
+A published run uses three forks, three warmup iterations and five measurement iterations of one second each, one
+thread, and the JMH GC profiler, so each score has a confidence interval and an allocation figure
+(`scripts/run.sh`). `scripts/run.sh --quick` uses one fork and two measurement iterations; it checks that the
+pipeline works and writes to `build/quick/`, and `scripts/report.py` refuses its output.
+
+Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
+library versions; each run's `environment.md` records them. A result is not a regression budget for another
+machine.
+
+## Reading the results
+
+Higher ops/s is better; the error is JMH's 99.9% confidence interval, and rows whose intervals overlap are not
+told apart by this run. The `× random-data-generator` column divides a library's score by random-data-generator's
+in the same row. Structural and semantic rows do different work and must not be compared with each other.

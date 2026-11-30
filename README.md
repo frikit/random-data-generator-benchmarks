@@ -1,0 +1,94 @@
+# random-data-generator-benchmarks
+
+JMH benchmarks of [random-data-generator-core](https://github.com/frikit/random-data-generator-core) against the
+other fake-data and object-population libraries of the JVM, for performance only: how many values or objects each
+generates per second, and how much memory it allocates for each. They are run by hand on one machine and the
+results are committed; there is no CI and no scheduled run.
+
+- **Results:** [RESULTS.md](RESULTS.md), from the newest full run in [`results/`](results/), which also holds the
+  raw JMH output and the machine, JDK and library versions of every run.
+- **How it is measured, and what is fair to compare:** [docs/methodology.md](docs/methodology.md).
+- **The library's documentation:** [frikit.github.io/random-data-generator-core](https://frikit.github.io/random-data-generator-core/).
+
+## Workloads
+
+| Workload | Libraries |
+|:---|:---|
+| One value: first name, email address, street address, full name, phone number | random-data-generator, DataFaker, JavaFaker, kotlin-faker, Mockneat (no phone number) |
+| Flat object (a user with six fields), structural | random-data-generator, Easy Random, k-random, Instancio, PODAM, JavaFixture |
+| Nested object (an order with a customer, an address and three lines), structural | the same six |
+| Flat object, semantic (realistic names, emails, cities) | random-data-generator, DataFaker (by hand), jfairy |
+| Batches of 100 and 1000 flat objects, structural and semantic | the libraries of the two object rows |
+
+A structural workload fills an object from its field types; a semantic one gives each field a realistic value for
+its meaning. They do different work and are reported apart. A library without an equivalent workload has no row:
+that is not a score of zero.
+
+## Libraries
+
+The libraries measured so far, chosen by the rule in [docs/adding-a-library.md](docs/adding-a-library.md): on Maven Central,
+generating fake values or filling objects on the JVM, with a stable release on or after 2020-01-01, on Java 21, on
+one class path with the others; each at its latest stable version when it was measured. The versions are in [gradle/libs.versions.toml](gradle/libs.versions.toml) and in
+each run's `environment.md`; they are bumped by hand, so check the date of a run before reading it as current.
+
+| Library | Coordinates | Measured |
+|:---|:---|:---|
+| random-data-generator | `io.github.frikit:random-data-generator-core` | the core commit in `gradle.properties` until 1.0.0 |
+| DataFaker | `net.datafaker:datafaker` | 3.0.0 |
+| JavaFaker | `com.github.javafaker:javafaker` | 1.0.2 (last release 2020-02, unmaintained) |
+| kotlin-faker | `io.github.serpro69:kotlin-faker` | 1.16.2, called from Java |
+| Mockneat | `net.andreinc:mockneat` | 0.4.8 (last release 2021-12; its repository is archived) |
+| jfairy | `com.devskiller:jfairy` | 0.10.0 |
+| Easy Random | `org.jeasy:easy-random` | 6.0.1 |
+| k-random | `io.github.k-random:k-random-core` | 2.2.21 |
+| Instancio | `org.instancio:instancio-core` | 6.2.2 |
+| PODAM | `uk.co.jemos.podam:podam` | 8.0.2.RELEASE |
+| JavaFixture | `com.github.nylle:javafixture` | 2.17.0 |
+
+**k-random is not kRandom.** k-random (`io.github.k-random`, package `io.github.krandom`) is a fork of Easy Random.
+kRandom (`io.github.frikit:krandom-*`) is random-data-generator's predecessor and is not measured here.
+
+### Considered and left out
+
+| Library | Why |
+|:---|:---|
+| Fixture Monkey (`com.navercorp.fixturemonkey`) | Depends on jqwik at compile scope, which this family of repositories does not use (owner's decision, 2026-11-30) |
+| `io.bloco:faker` | A Kotlin faker built for Android (owner's decision, 2026-11-30) |
+| JFixture (`com.flextrade.jfixture`) | Last release 2017-09, before the 2020-01-01 cut-off |
+| AutoParams (`io.github.autoparams`) | Its default factory fills records through their constructor and leaves the fields of a JavaBean null |
+| `com.arakelian:faker` | Compiled for Java 25; this repository runs on Java 21 |
+| `io.github.dvgaba:easy-random-core` and `test-arranger` | A fork that ships the same `org.jeasy.random` classes as Easy Random, so both cannot share a class path |
+| `com.vaadin:exampledata`, `value-provider-core`, `com.thedeanda:lorem` | Example data mapped by hand, prefixed random values, or lorem ipsum: no equivalent workload |
+| jmockdata, data-factory-core, common-random, fixture-generator, generic-fixture, faker4j, test-populator | Small libraries with a release since 2020 that have not been tried yet; each needs the steps of [docs/adding-a-library.md](docs/adding-a-library.md) before it can be measured |
+| jqwik | Not used in this family of repositories |
+
+## Running
+
+Needs JDK 21 or later and an otherwise idle machine on mains power.
+
+```bash
+scripts/run.sh --quick       # a smoke run of about 3 minutes; writes build/quick/, never results/
+scripts/run.sh               # the full run (about 25 minutes); writes results/<YYYY-MM-DD>/
+python3 -I scripts/report.py # RESULTS.md from the newest full run
+scripts/check.sh             # the gate: formatting, compilation, WorkloadTest, the committed results
+git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && git push
+```
+
+Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs `WorkloadTest`,
+which checks that every benchmark returns complete results, so no library is fast because it does less. JMH writes
+under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
+repository's paths and the locale arguments there, and only a finished full run is moved into `results/`.
+
+## Repository layout
+
+| Path | What it is |
+|:---|:---|
+| `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries` and the `Fixtures` |
+| `src/test/java/.../benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
+| `scripts/` | `run.sh`, `redact.py`, `report.py`, `check.sh`, `install_core.sh`, `update_verification_metadata.sh` |
+| `results/<YYYY-MM-DD>/` | Raw JMH output (`jmh.json`, `jmh.txt`) and `environment.md` of each full run |
+| `docs/` | [methodology.md](docs/methodology.md), [adding-a-library.md](docs/adding-a-library.md) |
+
+## License
+
+MIT; see [LICENSE](LICENSE).

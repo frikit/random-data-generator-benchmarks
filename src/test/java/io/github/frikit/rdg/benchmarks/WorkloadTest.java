@@ -1,0 +1,247 @@
+/*
+ * Copyright (c) 2026 random-data-generator contributors
+ *
+ * Licensed under the MIT License. See LICENSE in the project root for license information.
+ */
+package io.github.frikit.rdg.benchmarks;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Param;
+
+/**
+ * Every benchmark method does the work its workload names, so that no library is fast because it does less. Each is
+ * called five times on freshly prepared state, and each result must be complete:
+ *
+ * <ul>
+ *   <li>a value, and every String field, is not empty;
+ *   <li>no field is null, down to the deepest object, and every list has exactly {@link Fixtures#LIST_SIZE}
+ *       elements; a batch has the size it was asked for;
+ *   <li>no instance appears twice in one result, and no two objects of one class in it are equal;
+ *   <li>every primitive field takes more than one value over the five results;
+ *   <li>an email address, and the email of every semantic user, has an {@code @}; a structural user's has none, so a
+ *       structural method cannot call a semantic generator;
+ *   <li>the five results are not all the same.
+ * </ul>
+ *
+ * <p>And every class with a benchmark, as JMH lists them, is one that this test checks.
+ */
+class WorkloadTest {
+
+    private static final List<Class<?>> BENCHMARKS =
+            List.of(ValueBenchmark.class, ObjectBenchmark.class, BulkBenchmark.class);
+    private static final int CALLS = 5;
+
+    @TestFactory
+    Stream<DynamicTest> everyBenchmarkMethodDoesItsWorkload() {
+        return benchmarkMethods().map(method -> DynamicTest.dynamicTest(name(method), () -> check(method)));
+    }
+
+    @Test
+    void everyMethodIsNamedWorkloadUnderscoreLibrary() {
+        benchmarkMethods().forEach(method -> {
+            String[] parts = method.getName().split("_");
+            assertEquals(2, parts.length, method.getName() + " is not <workload>_<library>");
+        });
+    }
+
+    /** JMH's annotation processor lists every benchmark in META-INF/BenchmarkList; none may be unchecked here. */
+    @Test
+    void everyBenchmarkClassIsChecked() throws IOException {
+        Set<String> listed = new TreeSet<>();
+        try (InputStream list = WorkloadTest.class.getResourceAsStream("/META-INF/BenchmarkList")) {
+            assertNotNull(list, "JMH's META-INF/BenchmarkList is missing");
+            // Each line is "JMH S <length> <benchmark class> S <length> <generated class> ...".
+            Matcher matcher = Pattern.compile("(?m)^JMH S \\d+ (\\S+) ")
+                    .matcher(new String(list.readAllBytes(), StandardCharsets.UTF_8));
+            while (matcher.find()) {
+                listed.add(matcher.group(1));
+            }
+        }
+        Set<String> checked = BENCHMARKS.stream().map(Class::getName).collect(Collectors.toCollection(TreeSet::new));
+        assertEquals(listed, checked, "a benchmark class is missing from WorkloadTest.BENCHMARKS");
+    }
+
+    private static Stream<Method> benchmarkMethods() {
+        return BENCHMARKS.stream()
+                .flatMap(type -> Arrays.stream(type.getDeclaredMethods()))
+                .filter(method -> method.isAnnotationPresent(Benchmark.class))
+                .sorted((left, right) -> name(left).compareTo(name(right)));
+    }
+
+    private static String name(Method method) {
+        return method.getDeclaringClass().getSimpleName() + "." + method.getName();
+    }
+
+    private static void check(Method method) throws Exception {
+        Object benchmark = method.getDeclaringClass().getDeclaredConstructor().newInstance();
+        Object[] arguments = new Object[method.getParameterCount()];
+        Integer batchSize = null;
+        for (int i = 0; i < arguments.length; i++) {
+            arguments[i] = state(method.getParameterTypes()[i]);
+            if (arguments[i] instanceof BulkBenchmark.Batch batch) {
+                batchSize = batch.size;
+            }
+        }
+        String workload = method.getName().substring(0, method.getName().indexOf('_'));
+        Result.Kind kind = workload.startsWith("semantic")
+                ? Result.Kind.SEMANTIC
+                : workload.startsWith("structural") ? Result.Kind.STRUCTURAL : Result.Kind.VALUE;
+        Map<String, Set<Object>> primitives = new HashMap<>();
+        List<String> fingerprints = new ArrayList<>();
+        for (int call = 0; call < CALLS; call++) {
+            Object result = method.invoke(benchmark, arguments);
+            assertNotNull(result, name(method) + " returned null");
+            Result checked = new Result(name(method), kind, primitives);
+            if (result instanceof String value) {
+                assertFalse(value.isEmpty(), name(method) + " returned an empty value");
+                assertFalse(value.isBlank(), name(method) + " returned a blank value");
+                if (workload.equals("email")) {
+                    assertTrue(value.contains("@"), name(method) + " returned no email address: " + value);
+                }
+            } else if (result instanceof List<?> batch && batchSize != null) {
+                assertEquals(batchSize, batch.size(), name(method) + " returned a batch of another size");
+                for (Object element : batch) {
+                    checked.complete(element, name(method));
+                }
+            } else {
+                checked.complete(result, name(method));
+            }
+            fingerprints.add(fingerprint(result));
+        }
+        assertTrue(
+                new HashSet<>(fingerprints).size() > 1, name(method) + " returned the same result " + CALLS + " times");
+        primitives.forEach((field, values) -> assertTrue(
+                values.size() > 1, name(method) + ": " + field + " had the same value in all results: " + values));
+    }
+
+    /** A JMH state, prepared as JMH prepares it: its no-argument constructor, then its first {@link Param} value. */
+    private static Object state(Class<?> type) throws Exception {
+        Object state = type.getDeclaredConstructor().newInstance();
+        for (var field : type.getDeclaredFields()) {
+            Param param = field.getAnnotation(Param.class);
+            if (param != null) {
+                field.setInt(state, Integer.parseInt(param.value()[0]));
+            }
+        }
+        return state;
+    }
+
+    /** The checks of one result: what it has seen so far, so that no instance or equal object appears twice. */
+    private static final class Result {
+        enum Kind {
+            VALUE,
+            STRUCTURAL,
+            SEMANTIC
+        }
+
+        private final String method;
+        private final Kind kind;
+        private final Map<String, Set<Object>> primitives;
+        private final Set<Object> instances = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final Set<String> objects = new HashSet<>();
+
+        Result(String method, Kind kind, Map<String, Set<Object>> primitives) {
+            this.method = method;
+            this.kind = kind;
+            this.primitives = primitives;
+        }
+
+        /** Every getter down to the deepest object is filled, and every list has {@link Fixtures#LIST_SIZE} elements. */
+        void complete(Object value, String where) throws Exception {
+            assertNotNull(value, where + ": an element is null");
+            assertTrue(instances.add(value), where + ": one " + value.getClass().getSimpleName() + " appears twice");
+            assertTrue(
+                    objects.add(value.getClass().getName() + fingerprint(value)),
+                    where + ": two equal " + value.getClass().getSimpleName() + " objects in one result");
+            for (Method getter : getters(value.getClass())) {
+                Object field = getter.invoke(value);
+                String path = where + " " + value.getClass().getSimpleName() + "." + getter.getName();
+                if (getter.getReturnType().isPrimitive()) {
+                    primitives
+                            .computeIfAbsent(
+                                    value.getClass().getSimpleName() + "." + getter.getName(), key -> new HashSet<>())
+                            .add(field);
+                    continue;
+                }
+                assertNotNull(field, path + " is null");
+                if (field instanceof String text) {
+                    assertFalse(text.isEmpty(), path + " is empty");
+                    if (getter.getName().equals("getEmail")) {
+                        boolean email = text.contains("@");
+                        if (kind == Kind.SEMANTIC) {
+                            assertTrue(email, path + " is no email address: " + text);
+                        } else if (kind == Kind.STRUCTURAL) {
+                            assertFalse(email, path + " is an email address in a structural workload: " + text);
+                        }
+                    }
+                } else if (field instanceof Collection<?> list) {
+                    assertEquals(Fixtures.LIST_SIZE, list.size(), path + " has another size");
+                    for (Object element : list) {
+                        complete(element, path);
+                    }
+                } else if (!(field instanceof BigDecimal)) {
+                    complete(field, path);
+                }
+            }
+        }
+    }
+
+    private static List<Method> getters(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> Modifier.isPublic(method.getModifiers()) && method.getParameterCount() == 0)
+                .filter(method -> method.getName().startsWith("get"))
+                .sorted((left, right) -> left.getName().compareTo(right.getName()))
+                .toList();
+    }
+
+    /** The values of a result, so that two results with the same values compare equal. */
+    private static String fingerprint(Object value) throws Exception {
+        if (value == null || value instanceof String || value instanceof BigDecimal || value instanceof Number) {
+            return String.valueOf(value);
+        }
+        if (value instanceof Collection<?> list) {
+            StringBuilder joined = new StringBuilder("[");
+            for (Object element : list) {
+                joined.append(fingerprint(element)).append(',');
+            }
+            return joined.append(']').toString();
+        }
+        StringBuilder joined = new StringBuilder("{");
+        for (Method getter : getters(value.getClass())) {
+            joined.append(getter.getName())
+                    .append('=')
+                    .append(fingerprint(getter.invoke(value)))
+                    .append(';');
+        }
+        return joined.append('}').toString();
+    }
+}

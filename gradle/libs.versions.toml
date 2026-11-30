@@ -1,0 +1,45 @@
+# Every library this repository measures, at the version that was measured. No Dependabot updates these: the
+# owner bumps a version, runs scripts/update_verification_metadata.sh and a full run (docs/adding-a-library.md).
+[versions]
+jmh = "1.37"
+junit = "6.1.3"
+spotless = "8.12.0"
+palantir-java-format = "2.103.0"
+ktlint = "1.8.0"
+# Value fakers
+datafaker = "3.0.0"
+javafaker = "1.0.2"
+kotlin-faker = "1.16.2"
+mockneat = "0.4.8"
+jfairy = "0.10.0"
+# Object population
+easy-random = "6.0.1"
+k-random = "2.2.21"
+instancio = "6.2.2"
+podam = "8.0.2.RELEASE"
+javafixture = "2.17.0"
+# JavaFaker 1.0.2 brings snakeyaml 1.23 as an "android" jar; the JVM jar replaces it, as in core's benchmarks.
+snakeyaml = "2.7"
+
+[libraries]
+jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
+jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
+junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
+junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit" }
+palantir-java-format = { module = "com.palantir.javaformat:palantir-java-format", version.ref = "palantir-java-format" }
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+datafaker = { module = "net.datafaker:datafaker", version.ref = "datafaker" }
+javafaker = { module = "com.github.javafaker:javafaker", version.ref = "javafaker" }
+kotlin-faker = { module = "io.github.serpro69:kotlin-faker", version.ref = "kotlin-faker" }
+mockneat = { module = "net.andreinc:mockneat", version.ref = "mockneat" }
+jfairy = { module = "com.devskiller:jfairy", version.ref = "jfairy" }
+easy-random = { module = "org.jeasy:easy-random", version.ref = "easy-random" }
+k-random = { module = "io.github.k-random:k-random-core", version.ref = "k-random" }
+instancio = { module = "org.instancio:instancio-core", version.ref = "instancio" }
+podam = { module = "uk.co.jemos.podam:podam", version.ref = "podam" }
+javafixture = { module = "com.github.nylle:javafixture", version.ref = "javafixture" }
+snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
+
+[plugins]
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Runs the benchmarks on this machine. A full run ends in results/<YYYY-MM-DD>/ (jmh.json, jmh.txt, environment.md),
+# which scripts/report.py turns into RESULTS.md; commit both and push. A quick run is a smoke check of the whole
+# pipeline: it writes build/quick/ only, and its numbers are never published.
+#
+# Usage: scripts/run.sh                       full run: 3 forks, 3 warmup and 5 measurement iterations of 1 s,
+#                                             one thread, with the GC profiler (about 25 minutes)
+#        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 3 minutes)
+#        scripts/run.sh [--quick] --include 'ObjectBenchmark.structural.*'
+#                                             only the benchmarks whose name matches the regex (a partial full
+#                                             run still ends in results/<date>/, and RESULTS.md says how many
+#                                             benchmarks it has)
+#
+# Before measuring, it installs the pinned core (scripts/install_core.sh) and runs WorkloadTest, so that no library
+# is measured on results that are incomplete. JMH writes under build/; scripts/redact.py removes machine details
+# there, and only a finished full run is moved into results/. Keep the machine otherwise idle and on mains power.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+mode=full
+include='io.github.frikit.rdg.benchmarks.*'
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --quick) mode=quick ;;
+    --include)
+      [[ $# -ge 2 ]] || { echo "--include needs a regex" >&2; exit 2; }
+      include="io.github.frikit.rdg.benchmarks.$2"
+      shift
+      ;;
+    *) echo "Usage: $0 [--quick] [--include <regex>]" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+date="$(date +%F)"
+if [[ "$mode" == full ]]; then
+  target="results/$date"
+  if [[ -e "$target" ]]; then
+    echo "$target exists already: move it away or remove it, then run again." >&2
+    exit 1
+  fi
+  work="build/run"
+  protocol="-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -prof gc"
+else
+  work="build/quick"
+  protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1"
+fi
+
+scripts/require_java21.sh
+scripts/install_core.sh
+./gradlew --console=plain test
+
+rm -rf "$work"
+mkdir -p "$work"
+./gradlew --console=plain jmh \
+  -PjmhArgs="$include $protocol -foe true -rf json -rff $repo_root/$work/jmh.json -o $repo_root/$work/jmh.txt"
+python3 -I scripts/redact.py "$work" "$repo_root" "$protocol" "$include" "$date"
+
+if [[ "$mode" == full ]]; then
+  mkdir -p results
+  mv "$work" "$target"
+  echo
+  echo "Wrote $target/jmh.json, jmh.txt and environment.md."
+  echo "Next: python3 -I scripts/report.py, scripts/check.sh, then commit $target and RESULTS.md."
+else
+  echo
+  echo "Wrote $work/jmh.json, jmh.txt and environment.md. Quick runs are a smoke check; their numbers are not published."
+fi
