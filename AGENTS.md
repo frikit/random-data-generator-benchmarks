@@ -73,7 +73,7 @@ compared with the numbers beside it.
 | `src/main/java/io/github/frikit/rdg/benchmarks/ObjectBenchmark.java` | One object per call: flat and nested structural, flat semantic |
 | `src/main/java/io/github/frikit/rdg/benchmarks/BulkBenchmark.java` | Batches of 100 and 1000 |
 | `src/test/java/io/github/frikit/rdg/benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
-| `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh` |
+| `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
 | `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
 | `gradle.properties` | `coreVersion` and `coreRevision`: the core commit under test |
@@ -133,8 +133,8 @@ last. The user guides of every module are on the [documentation site](https://fr
 
 - `WorkloadTest` fails for one library: its workload no longer does the same work as its row, often after a
   version change. Fix the benchmark method, never the test.
-- `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Run
-  `scripts/redact.py` on it as `scripts/run.sh` does, or measure again; never edit a number by hand.
+- `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Measure
+  again with `scripts/run.sh`, which redacts what it writes; never edit a result by hand.
 - "RESULTS.md is stale": run `python3 -I scripts/report.py` and commit what it writes.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a

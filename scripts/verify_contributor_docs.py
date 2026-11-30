@@ -144,6 +144,8 @@ def split(text, document=None):
             fenced = not fenced
             continue
         (block if fenced else prose).append((number, line))
+    if fenced and document:
+        fail(f"{document}: the file ends inside a code block: a fence is not closed")
     return prose, blocks
 
 
