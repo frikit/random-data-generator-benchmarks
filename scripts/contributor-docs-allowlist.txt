@@ -1,0 +1,9 @@
+# Exceptions for scripts/verify_contributor_docs.py: one per line, as "name <text>", "unchecked <glob>" or "unlisted <glob>".
+
+# The files of a full run under results/<YYYY-MM-DD>/, which scripts/run.sh writes.
+name jmh.json
+name jmh.txt
+name environment.md
+
+# The file that only imports AGENTS.md.
+unlisted CLAUDE.md

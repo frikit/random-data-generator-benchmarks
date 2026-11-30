@@ -13,7 +13,7 @@ compared with the numbers beside it.
 1. **No AI attribution, anywhere.** No `Co-Authored-By` trailer, no "Generated with" line, and no mention of Claude,
    Codex, Copilot, ChatGPT or any other AI tool, or of an AI having written or reviewed the change, in commit
    messages, branch names, pull request titles or bodies, code, comments, docs or results. This file and `CLAUDE.md`
-   are the only places that talk to agents.
+   are the only places that talk to agents; `llms.txt` is an index of the docs and says nothing else.
 2. **Conventional Commits**, one logical change per commit, factual messages with no trailers (`feat:`, `fix:`,
    `perf: results of <date>`, `build(deps):`, `docs:`). Never change the git identity (`git config user.*`).
 3. **Run `scripts/check.sh` before every commit.** It checks formatting, compiles, runs `WorkloadTest` under strict
@@ -33,9 +33,35 @@ compared with the numbers beside it.
    repository's paths replaced (`scripts/redact.py`, called by `scripts/run.sh`; `scripts/check.sh` fails on them
    and self-tests the redaction). The package name `io.github.frikit.rdg` is public and stays.
 9. **Ask before you:** add or remove a library, change a workload or the protocol (forks, iterations, profiler),
-   upgrade a dependency, or start a full run that will be committed. Stop and report instead of guessing.
+   upgrade a dependency, start a full run that will be committed, or merge a pull request. Stop and report instead
+   of guessing.
 10. **Work on a branch and open a pull request.** Never push to `main` directly, except the owner's own result
     commits, and never force-push a shared branch.
+
+## Start here
+
+| You want to | Read |
+| --- | --- |
+| Know what is measured and how to run it | [README.md](README.md) |
+| Read the latest numbers | [RESULTS.md](RESULTS.md) |
+| Understand the fairness rules and the protocol | [Methodology](docs/methodology.md) |
+| Add a library or a workload | [Adding a library](docs/adding-a-library.md) |
+| Change a version or move the core under test | [How to work](#how-to-work) below |
+| See how core is meant to be used | The [documentation site](https://frikit.github.io/random-data-generator-core/) |
+| Find any other document | [llms.txt](llms.txt), the index of every document in the repository |
+
+## Before the first command
+
+- **A JDK 21 or later** as `JAVA_HOME` (on macOS, `/usr/libexec/java_home -v 21`).
+- **On `PATH`:** `git` and `python3` (`scripts/redact.py`, `scripts/report.py` and the documentation check).
+- **Network:** Maven Central and the Gradle Plugin Portal; GitHub when the core checkout lacks the pinned commit.
+- **Core:** `scripts/install_core.sh` (which `scripts/check.sh` runs) builds core at `coreRevision` from the sibling
+  checkout `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never
+  touches the checkout. `RDG_CORE_REINSTALL=1` builds it again.
+- **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
+  worktree of the family shares. Never run two of it at once, and never two measurements at once.
+- **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 3; a full `scripts/run.sh` about
+  25, on an otherwise idle machine.
 
 ## Repository layout
 
@@ -82,3 +108,36 @@ scripts/update_verification_metadata.sh   # after a version change
 - [ ] No number was written by hand; no `--quick` output is committed.
 - [ ] README, methodology and `report.py` name any library or workload that was added.
 - [ ] Commit messages and the pull request follow rules 1 and 2.
+
+## The family
+
+Eight repositories under [github.com/frikit](https://github.com/frikit), checked out side by side (`../<name>`) when they work together:
+
+| Repository | What it holds | Builds against |
+| --- | --- | --- |
+| [random-data-generator-core](https://github.com/frikit/random-data-generator-core) | Generators, configuration, seeding, locale data, object generation, and the documentation site | nothing of the family |
+| [random-data-generator-java](https://github.com/frikit/random-data-generator-java) | JUnit extension, Jackson 3 module, Spring Boot starter | core |
+| [random-data-generator-kotlin](https://github.com/frikit/random-data-generator-kotlin) | Kotlin DSL, Kotest extensions | core, java |
+| [random-data-generator-scala](https://github.com/frikit/random-data-generator-scala) | Scala 3 API, ScalaTest and MUnit integrations | core |
+| [random-data-generator-benchmarks](https://github.com/frikit/random-data-generator-benchmarks) | JMH comparison with other libraries, run locally | core |
+| [random-data-generator-java-examples](https://github.com/frikit/random-data-generator-java-examples) | Showcase projects in Java | core, java |
+| [random-data-generator-kotlin-examples](https://github.com/frikit/random-data-generator-kotlin-examples) | Showcase projects in Kotlin | core, kotlin |
+| [random-data-generator-scala-examples](https://github.com/frikit/random-data-generator-scala-examples) | Showcase projects in Scala | core, scala |
+
+Until the 1.0.0 releases, a repository builds against pinned commits of the ones it names, as `1.0.0-dev.<sha12>`
+versions that its install scripts build. A change that crosses repositories lands in this order: core first, then
+each repository moves its pin to the merged commit (java before kotlin), the benchmarks and `-examples` repositories
+last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
+
+## When you are stuck
+
+- `WorkloadTest` fails for one library: its workload no longer does the same work as its row, often after a
+  version change. Fix the benchmark method, never the test.
+- `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Run
+  `scripts/redact.py` on it as `scripts/run.sh` does, or measure again; never edit a number by hand.
+- "RESULTS.md is stale": run `python3 -I scripts/report.py` and commit what it writes.
+- `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
+  `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
+  `<localRepository>` in `~/.m2/settings.xml` must go.
+- You need a decision (a library, a workload, the protocol): stop, write down the options with evidence, and ask.
+  Do not pick one silently.

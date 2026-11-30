@@ -1,0 +1,14 @@
+# random-data-generator-benchmarks
+
+> JMH measurements of random-data-generator-core against the other fake-data and object-population libraries of the JVM, for speed and memory only, run by hand on one machine with the results committed.
+
+## Docs
+
+- [README](README.md): what is measured, the libraries and their versions, how to run a measurement, and how to read it
+- [Results](RESULTS.md): the tables of the newest full run, made by scripts/report.py
+- [Methodology](docs/methodology.md): the fairness rules every library follows, the protocol, and the limits of the numbers
+
+## Development
+
+- [AGENTS.md](AGENTS.md): contributor rules, layout, commands, how to work and the definition of done
+- [Adding a library or a workload](docs/adding-a-library.md): the steps, the fixtures and the checks a new row needs
