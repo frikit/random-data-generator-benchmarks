@@ -172,8 +172,8 @@ class Repository:
         self.stems = {pathlib.PurePosixPath(name).stem for name in files}
         self.words = set()
         for name in files:
-            if name.endswith(".md"):
-                continue
+            if name.endswith(".md") or pathlib.PurePosixPath(name).name == "llms.txt":
+                continue  # documentation names a class; it does not define one
             try:
                 text = (ROOT / name).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
@@ -340,7 +340,7 @@ def check_index(repository, files, allowed):
         fail("llms.txt:3: the summary is a '> ' line after the title and a blank line")
     listed = set()
     for number, line in enumerate(lines, 1):
-        word = INDEX_ONLY.search(line.replace("AGENTS.md", ""))
+        word = INDEX_ONLY.search(line.replace("AGENTS.md", "").replace("llms.txt", ""))
         if word:
             fail(f"llms.txt:{number}: the index lists the documentation and says nothing else: '{word.group(0)}'")
         if number <= 3 or not line.strip() or line.startswith("## "):
