@@ -85,7 +85,7 @@ repository's paths and the locale arguments there, and only a finished full run 
 |:---|:---|
 | `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries` and the `Fixtures` |
 | `src/test/java/.../benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
-| `scripts/` | `run.sh`, `redact.py`, `report.py`, `check.sh`, `install_core.sh`, `update_verification_metadata.sh` |
+| `scripts/` | `run.sh`, `redact.py`, `report.py`, `check.sh`, `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the docs check) |
 | `results/<YYYY-MM-DD>/` | Raw JMH output (`jmh.json`, `jmh.txt`) and `environment.md` of each full run |
 | `docs/` | [methodology.md](docs/methodology.md), [adding-a-library.md](docs/adding-a-library.md) |
 

@@ -123,3 +123,6 @@ resume.txt
 
 .claude/
 scripts/.claude/
+
+# Python bytecode
+__pycache__/

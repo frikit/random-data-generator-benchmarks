@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The gate: run it before every commit. It checks the formatting (Spotless), compiles, runs WorkloadTest under strict
-# dependency verification, and checks the committed results: no file under results/ names a machine path, the user
+# dependency verification, checks the names the docs give, and checks the committed results: no file under results/ names a machine path, the user
 # or the host, and RESULTS.md is what the newest full result gives. It measures nothing; scripts/run.sh does.
 #
 # Usage: scripts/check.sh
@@ -19,6 +19,8 @@ scripts/install_core.sh
 ./gradlew --console=plain spotlessCheck build || fail "formatting, compilation or WorkloadTest (see above)"
 # The redaction that scripts/run.sh applies, on a sample whose login name is also part of the package name.
 python3 -I scripts/redact.py --self-test || fail "scripts/redact.py"
+# Every name the docs give (paths, classes, commands, links) still exists, and llms.txt indexes every document.
+python3 -I scripts/verify_contributor_docs.py . || fail "the docs name something that does not exist"
 
 if compgen -G "results/*/*" >/dev/null; then
   user="$(id -un)"
