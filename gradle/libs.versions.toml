@@ -18,7 +18,7 @@ k-random = "2.2.21"
 instancio = "6.2.2"
 podam = "8.0.2.RELEASE"
 javafixture = "2.17.0"
-# JavaFaker 1.0.2 brings snakeyaml 1.23 as an "android" jar; the JVM jar replaces it, as in core's benchmarks.
+# JavaFaker 1.0.2 brings snakeyaml 1.23 as an "android" jar; the JVM jar replaces it (build.gradle.kts).
 snakeyaml = "2.7"
 
 [libraries]
