@@ -6,6 +6,7 @@
 package io.github.frikit.rdg.benchmarks;
 
 import io.github.frikit.rdg.benchmarks.Fixtures.User;
+import java.util.List;
 
 /**
  * JavaFaker and DataFaker as the benchmarks call them: each in its own {@link IsolatedLibrary}, so that each reads
@@ -43,6 +44,8 @@ public final class Fakers {
     /** The semantic workloads of {@link ObjectBenchmark} and {@link BulkBenchmark}. */
     public interface Users {
         User user();
+
+        List<User> users(int size);
     }
 
     /** A JavaFaker {@code Faker} of its own, seeded with 7. */

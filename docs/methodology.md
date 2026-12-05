@@ -53,9 +53,11 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   appears twice in one result, every primitive field takes more than one value, every email address and semantic
   email has an `@` and no structural one has, and the five results are not all the same. It also checks that every
   benchmark class JMH lists is one it checks. `scripts/run.sh` runs it before measuring.
-- **Batches by one rule.** A library's own list call on its prepared state where it has one
-  (random-data-generator `generateList`, Easy Random and k-random `objects`, Instancio `ofList(model)`), otherwise a
-  loop of single calls into an `ArrayList`.
+- **Batches by one rule.** A library's own call for many objects on its prepared state where it has one
+  (random-data-generator `generateList`, Easy Random and k-random `objects`, Instancio `ofList(model)`, JavaFixture
+  `build(type).createMany(size)`, DataFaker `collection(supplier).len(size)` over the hand-filled user), otherwise
+  a loop of single calls into an `ArrayList`: PODAM's collection call takes its size from the prepared strategy,
+  which is set to three, and jfairy has no such call.
 - **Seeds.** random-data-generator, DataFaker, JavaFaker, Easy Random and k-random are seeded with 7; Instancio,
   PODAM, JavaFixture, kotlin-faker, Mockneat and jfairy run unseeded. A seed on a prepared Instancio model makes
   every call return the same object, which `WorkloadTest` would refuse.

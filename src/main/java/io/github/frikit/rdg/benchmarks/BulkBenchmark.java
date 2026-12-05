@@ -19,9 +19,11 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.State;
 
 /**
- * A batch of users per invocation, 100 and 1000. One rule for every library: its own list call on its prepared
- * state where it has one (random-data-generator {@code generateList}, Easy Random and k-random {@code objects},
- * Instancio {@code ofList(model)}), otherwise a loop of single calls into an {@link ArrayList}.
+ * A batch of users per invocation, 100 and 1000. One rule for every library: its own call for many objects on its
+ * prepared state where it has one (random-data-generator {@code generateList}, Easy Random and k-random
+ * {@code objects}, Instancio {@code ofList(model)}, JavaFixture {@code build(type).createMany(size)}, DataFaker
+ * {@code collection(supplier).len(size)}), otherwise a loop of single calls into an {@link ArrayList}: PODAM's
+ * collection call takes its size from the prepared strategy, and jfairy has none.
  *
  * <p>Method names are {@code <workload>_<library>}; scripts/report.py reads them that way.
  */
@@ -68,11 +70,7 @@ public class BulkBenchmark {
 
     @Benchmark
     public List<User> structuralUsers_javaFixture(Libraries.JavaFixture state, Batch batch) {
-        List<User> users = new ArrayList<>(batch.size);
-        for (int i = 0; i < batch.size; i++) {
-            users.add(state.fixture.create(User.class));
-        }
-        return users;
+        return state.fixture.build(User.class).createMany(batch.size).toList();
     }
 
     // ── semantic ──────────────────────────────────────────────────────────────────────────────────────
@@ -84,11 +82,7 @@ public class BulkBenchmark {
 
     @Benchmark
     public List<User> semanticUsers_dataFaker(Libraries.DataFaker state, Batch batch) {
-        List<User> users = new ArrayList<>(batch.size);
-        for (int i = 0; i < batch.size; i++) {
-            users.add(state.faker.user());
-        }
-        return users;
+        return state.faker.users(batch.size);
     }
 
     @Benchmark

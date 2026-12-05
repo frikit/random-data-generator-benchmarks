@@ -6,6 +6,7 @@
 package io.github.frikit.rdg.benchmarks;
 
 import io.github.frikit.rdg.benchmarks.Fixtures.User;
+import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import net.datafaker.Faker;
@@ -58,5 +59,11 @@ public final class DataFakerCalls implements Fakers.Values, Fakers.Users {
         user.setCity(faker.address().city());
         user.setCountry(faker.address().country());
         return user;
+    }
+
+    /** DataFaker's own collection call, over users filled by {@link #user()}. */
+    @Override
+    public List<User> users(int size) {
+        return faker.<User>collection(this::user).len(size).generate();
     }
 }
