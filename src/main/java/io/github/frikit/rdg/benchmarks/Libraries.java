@@ -33,53 +33,76 @@ import uk.co.jemos.podam.api.RandomDataProviderStrategyImpl;
  * Each object library prepared once per JMH thread, the way its documentation prepares it for repeated use, and set
  * to {@link Fixtures#LIST_SIZE} elements per list. The libraries that take a seed get 7; Instancio, PODAM and
  * JavaFixture run unseeded, since a seed on a prepared Instancio model makes every call return the same object.
- * random-data-generator's generators are the one state that is prepared again for each iteration; {@link Rdg} says
- * why.
+ * random-data-generator's generators are the one state that is prepared again for each iteration;
+ * {@link RdgStructuralUser} says why.
  */
 public final class Libraries {
 
     private Libraries() {}
 
     /**
-     * random-data-generator: structural (no field-name semantics) and semantic object generation.
+     * random-data-generator filling a user from its field types (structural: no field-name semantics).
      *
-     * <p>The generators are built anew before each iteration. An {@code ObjectGenerator} remembers every value it
-     * gave a field whose name is unique by default ({@code email} and {@code id} in the fixtures), for as long as it
+     * <p>The generator is built anew before each iteration. An {@code ObjectGenerator} remembers every value it gave
+     * a field whose name is unique by default ({@code email} and {@code id} in the fixtures), for as long as it
      * lives, and fails when it has no new value left, as it has after 293,054 users with a US English email address.
      * A generator kept for a whole fork would measure a set that every earlier iteration has filled, and would end
-     * the run in a fork that makes more users than that. docs/methodology.md, "Prepared once", has the details.
+     * the run in a fork that makes more users than that.
+     *
+     * <p>Each of random-data-generator's three generators has a state of its own, so that a benchmark builds the one
+     * it uses and no other: building it is not timed, but JMH's GC profiler counts what an iteration's setup
+     * allocates in the B/op of that iteration. docs/methodology.md, "One state is prepared again for each
+     * iteration", has the details.
      */
     @State(Scope.Thread)
-    public static class Rdg {
-        ObjectGenerator<User> structuralUser;
-        ObjectGenerator<Order> structuralOrder;
-        ObjectGenerator<User> semanticUser;
+    public static class RdgStructuralUser {
+        ObjectGenerator<User> generator;
 
         @Setup(Level.Iteration)
-        public void newGenerators() {
-            structuralUser = new ObjectGenerator<>(User.class, structural());
-            structuralOrder = new ObjectGenerator<>(Order.class, structural());
-            semanticUser = new ObjectGenerator<>(User.class, semantic());
+        public void newGenerator() {
+            generator = new ObjectGenerator<>(User.class, rdgStructural());
         }
+    }
 
-        private static GeneratorConfig structural() {
-            return GeneratorConfig.builder()
-                    .locale(Locale.US)
-                    .seed(7L)
-                    .objectMaxDepth(2)
-                    .collectionSize(Fixtures.LIST_SIZE, Fixtures.LIST_SIZE)
-                    .objectSemanticMode(ObjectGenerationSemanticMode.STRUCTURAL_ONLY)
-                    .build();
-        }
+    /** random-data-generator filling an order from its field types; prepared as {@link RdgStructuralUser} is. */
+    @State(Scope.Thread)
+    public static class RdgStructuralOrder {
+        ObjectGenerator<Order> generator;
 
-        private static GeneratorConfig semantic() {
-            return GeneratorConfig.builder()
-                    .locale(Locale.US)
-                    .seed(7L)
-                    .objectMaxDepth(2)
-                    .collectionSize(Fixtures.LIST_SIZE, Fixtures.LIST_SIZE)
-                    .build();
+        @Setup(Level.Iteration)
+        public void newGenerator() {
+            generator = new ObjectGenerator<>(Order.class, rdgStructural());
         }
+    }
+
+    /** random-data-generator filling a user with realistic values; prepared as {@link RdgStructuralUser} is. */
+    @State(Scope.Thread)
+    public static class RdgSemanticUser {
+        ObjectGenerator<User> generator;
+
+        @Setup(Level.Iteration)
+        public void newGenerator() {
+            generator = new ObjectGenerator<>(User.class, rdgSemantic());
+        }
+    }
+
+    private static GeneratorConfig rdgStructural() {
+        return GeneratorConfig.builder()
+                .locale(Locale.US)
+                .seed(7L)
+                .objectMaxDepth(2)
+                .collectionSize(Fixtures.LIST_SIZE, Fixtures.LIST_SIZE)
+                .objectSemanticMode(ObjectGenerationSemanticMode.STRUCTURAL_ONLY)
+                .build();
+    }
+
+    private static GeneratorConfig rdgSemantic() {
+        return GeneratorConfig.builder()
+                .locale(Locale.US)
+                .seed(7L)
+                .objectMaxDepth(2)
+                .collectionSize(Fixtures.LIST_SIZE, Fixtures.LIST_SIZE)
+                .build();
     }
 
     @State(Scope.Thread)

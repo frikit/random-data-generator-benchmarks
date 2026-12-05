@@ -40,8 +40,8 @@ public class BulkBenchmark {
     // ── structural ────────────────────────────────────────────────────────────────────────────────────
 
     @Benchmark
-    public List<User> structuralUsers_rdg(Libraries.Rdg state, Batch batch) {
-        return state.structuralUser.generateList(batch.size);
+    public List<User> structuralUsers_rdg(Libraries.RdgStructuralUser state, Batch batch) {
+        return state.generator.generateList(batch.size);
     }
 
     @Benchmark
@@ -76,8 +76,8 @@ public class BulkBenchmark {
     // ── semantic ──────────────────────────────────────────────────────────────────────────────────────
 
     @Benchmark
-    public List<User> semanticUsers_rdg(Libraries.Rdg state, Batch batch) {
-        return state.semanticUser.generateList(batch.size);
+    public List<User> semanticUsers_rdg(Libraries.RdgSemanticUser state, Batch batch) {
+        return state.generator.generateList(batch.size);
     }
 
     @Benchmark

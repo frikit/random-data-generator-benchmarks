@@ -61,7 +61,8 @@ import org.openjdk.jmh.annotations.Setup;
  * eight iterations of 40,000 users, on a state that is prepared for each iteration the way JMH prepares it. No call
  * may fail, as one does when a generator has no new value left for a field it keeps unique.
  *
- * <p>And every class with a benchmark, as JMH lists them, is one that this test checks.
+ * <p>And every class with a benchmark, as JMH lists them, is one that this test checks, and a state that is prepared
+ * for each iteration holds one object.
  */
 class WorkloadTest {
 
@@ -102,6 +103,31 @@ class WorkloadTest {
             String[] parts = method.getName().split("_");
             assertEquals(2, parts.length, method.getName() + " is not <workload>_<library>");
         });
+    }
+
+    /**
+     * A state that is prepared again for each iteration holds one object. JMH's GC profiler counts what that setup
+     * allocates in the B/op of the iteration, so a benchmark must not build there what it does not use.
+     */
+    @Test
+    void aStatePreparedForEachIterationHoldsOneObject() {
+        benchmarkMethods()
+                .flatMap(method -> Arrays.stream(method.getParameterTypes()))
+                .distinct()
+                .filter(state -> Arrays.stream(state.getDeclaredMethods()).anyMatch(method -> {
+                    Setup setup = method.getAnnotation(Setup.class);
+                    return setup != null && setup.value() == Level.Iteration;
+                }))
+                .forEach(state -> {
+                    List<String> prepared = Arrays.stream(state.getDeclaredFields())
+                            .filter(field -> !Modifier.isStatic(field.getModifiers()) && !field.isSynthetic())
+                            .map(Field::getName)
+                            .toList();
+                    assertEquals(
+                            1,
+                            prepared.size(),
+                            state.getSimpleName() + " is prepared for each iteration and holds " + prepared);
+                });
     }
 
     /** JMH's annotation processor lists every benchmark in META-INF/BenchmarkList; none may be unchecked here. */

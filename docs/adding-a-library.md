@@ -14,7 +14,9 @@ path with the others; the README's "Considered and left out" table lists the one
    `ValueBenchmark.java` (values), built the way the library's documentation builds it for repeated use. Set every
    list to `Fixtures.LIST_SIZE` elements and no field to null; if the library cannot, it does not qualify for that
    workload. A state that keeps something from every call, and so grows or can run out of values, is built again
-   for each iteration instead (`@Setup(Level.Iteration)`, as `Libraries.Rdg` is), and docs/methodology.md says so.
+   for each iteration instead (`@Setup(Level.Iteration)`, as `Libraries.RdgSemanticUser` is), and
+   docs/methodology.md says so. Such a state holds one object, the one its benchmarks use: what the setup
+   allocates is counted in the B/op of the row.
 3. **Methods.** One `@Benchmark` method per workload it can do, named `<workload>_<library>`, in the class of that
    workload. A workload it has no equivalent call for gets no method.
 4. **Test.** `./gradlew test`: `WorkloadTest` finds the new methods by their annotation and checks their results;
