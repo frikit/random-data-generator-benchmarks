@@ -86,12 +86,13 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
 ## The protocol
 
 A published run uses three forks, three warmup iterations and five measurement iterations of one second each, one
-thread, and the JMH GC profiler, so each score has a confidence interval and an allocation figure
-(`scripts/run.sh`). `scripts/run.sh --quick` uses one fork and two measurement iterations; it checks that the
+thread, one operation for each call of a benchmark (`-opi 1`), and the JMH GC profiler, so each score has a
+confidence interval and an allocation figure (`scripts/run.sh`). `scripts/run.sh --quick` uses one fork and two measurement iterations; it checks that the
 pipeline works and writes to `build/quick/`, and `scripts/report.py` refuses its output. It refuses every result
 that was not measured the way the results page says: an empty one, other fork or iteration counts, iterations that
 are not one second, more than one thread, a JMH batch size other than 1 (`-bs`, `-wbs`: JMH would count that many
-calls as one operation), a mode other than throughput, a unit other than ops/s, or a benchmark without a B/op
+calls as one operation), a run whose `environment.md` does not record `-opi 1` (JMH would count one call as that
+many operations, and its `jmh.json` does not say so), a mode other than throughput, a unit other than ops/s, or a benchmark without a B/op
 figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). The newest run is the one whose
 `environment.md` records the latest start time, compared to the second, whatever its directory is called; the
 results page gives that time to the minute.

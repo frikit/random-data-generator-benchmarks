@@ -4,7 +4,8 @@
 # pipeline: it writes build/quick/ only, and its numbers are never published.
 #
 # Usage: scripts/run.sh                       full run: 3 forks, 3 warmup and 5 measurement iterations of 1 s,
-#                                             one thread, with the GC profiler (about 25 minutes)
+#                                             one thread, one operation per call, with the GC profiler (about 25
+#                                             minutes)
 #        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 5 minutes)
 #        scripts/run.sh [--quick] --include 'ObjectBenchmark.structural.*'
 #                                             only the benchmarks whose name matches the regex (a partial full
@@ -52,11 +53,14 @@ if [[ "$mode" == full ]]; then
     exit 1
   fi
   work="build/run"
-  protocol="-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -prof gc"
+  protocol="-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -opi 1 -prof gc"
 else
   work="build/quick"
-  protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1"
+  protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1"
 fi
+# -opi 1 is JMH's default, one operation for each call of a benchmark. It is passed all the same: jmh.json does not
+# record it, so the protocol in environment.md is the one place that says a score is per call, and
+# scripts/report.py refuses a run that does not record it.
 
 scripts/require_java21.sh
 scripts/install_core.sh

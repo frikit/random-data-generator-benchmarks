@@ -10,7 +10,8 @@ is called.
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
 profiler's B/op, as scripts/run.sh measures without --quick. Anything else is refused, so a smoke run, or a run in
-another mode or unit, never reaches RESULTS.md.
+another mode or unit, never reaches RESULTS.md. All of that is read from jmh.json but the operations of one call
+(JMH's -opi), which it does not record: they are read from the protocol that environment.md records.
 """
 
 import json
@@ -58,6 +59,7 @@ FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmu
         "measurementIterations": 5, "measurementTime": "1 s", "measurementBatchSize": 1}
 PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
 STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \|$", re.MULTILINE)
+RECORDED = re.compile(r"^\| Protocol \| `([^`]*)` \|$", re.MULTILINE)
 
 
 def started(run):
@@ -69,6 +71,21 @@ def started(run):
         sys.exit(f"results/{run.name}/environment.md records no start time: every directory under results/ must be "
                  "a run that scripts/run.sh wrote. Move anything else out of results/.")
     return match.group(1)
+
+
+def one_call_per_operation(run):
+    """Refuses a run whose environment.md does not record JMH's -opi 1. The operations of one call (-opi) multiply
+    every ops/s and divide every B/op, and jmh.json does not record them: a result measured with -opi 10 differs
+    from one measured with -opi 1 in its scores alone. scripts/run.sh passes -opi 1 and records the protocol."""
+    environment = run / "environment.md"
+    match = RECORDED.search(environment.read_text(encoding="utf-8")) if environment.is_file() else None
+    options = match.group(1).split() if match else []
+    given = [options[index:index + 2] for index, option in enumerate(options) if option.startswith("-opi")]
+    if given != [["-opi", "1"]]:
+        recorded = f"it records `{match.group(1)}`" if match else "it records no protocol"
+        sys.exit(f"results/{run.name}/environment.md does not record a run measured with -opi 1 ({recorded}): only "
+                 "then is one call of a benchmark one operation of its ops/s and B/op, and jmh.json does not say. "
+                 "Measure again with scripts/run.sh.")
 
 
 def newest_result(results):
@@ -146,6 +163,7 @@ def render(path):
         allocation = entry["secondaryMetrics"]["gc.alloc.rate.norm"].get("score")
         rows.setdefault((workload, size), []).append((library, metric["score"], metric.get("scoreError"), allocation))
     run = path.parent
+    one_call_per_operation(run)
     # The page gives the start to the minute; the seconds only tell two runs apart.
     start = started(run)
     day, minute = start[:10], start[11:16]
@@ -190,8 +208,10 @@ def self_test():
         result.update(other)
         return result
 
-    def refused(root, name, entries, because, start="2026-12-05T10:00:00Z"):
-        write(root, name, entries, start)
+    full = "-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -opi 1 -prof gc"
+
+    def refused(root, name, entries, because, start="2026-12-05T10:00:00Z", protocol=full):
+        write(root, name, entries, start, protocol)
         try:
             render(root / name / "jmh.json")
         except SystemExit as refusal:
@@ -200,10 +220,11 @@ def self_test():
             return
         sys.exit(f"report.py self-test failed: {name} was rendered")
 
-    def write(root, name, entries, start):
+    def write(root, name, entries, start, protocol=full):
         (root / name).mkdir(parents=True)
         (root / name / "jmh.json").write_text(json.dumps(entries), encoding="utf-8")
-        text = "# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
+        text = ("# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
+                + (f"| Protocol | `{protocol}` |\n" if protocol else ""))
         (root / name / "environment.md").write_text(text, encoding="utf-8")
 
     with tempfile.TemporaryDirectory() as directory:
@@ -242,6 +263,13 @@ def self_test():
         refused(root, "warmup-batches", [dict(one, warmupBatchSize=10)], "full protocol")
         refused(root, "no-batch-size", [{key: value for key, value in one.items() if key != "measurementBatchSize"}],
                 "full protocol")
+        # With -opi 10 a call is ten operations, and jmh.json is the same as with -opi 1 but for its scores: both
+        # batch sizes are 1 here. Only the protocol that environment.md records tells the two apart.
+        refused(root, "ten-operations-a-call", [one], "-opi 1", protocol=full.replace("-opi 1", "-opi 10"))
+        refused(root, "operations-not-recorded", [one], "-opi 1", protocol=full.replace(" -opi 1", ""))
+        refused(root, "operations-set-twice", [one], "-opi 1", protocol=full + " -opi 10")
+        refused(root, "operations-with-equals", [one], "-opi 1", protocol=full.replace("-opi 1", "-opi=10"))
+        refused(root, "no-protocol", [one], "-opi 1", protocol=None)
         refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
                 "not a number of ops/s")
         refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")

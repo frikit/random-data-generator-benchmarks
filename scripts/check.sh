@@ -115,7 +115,7 @@ rm -rf "$scan"
 # Nothing here is a measurement.
 smoke="$work/one benchmark"
 smoke_benchmark="io.github.frikit.rdg.benchmarks.ValueBenchmark.firstName_rdg"
-smoke_protocol="-f 0 -wi 0 -i 1 -r 100ms"
+smoke_protocol="-f 0 -wi 0 -i 1 -r 100ms -opi 1"
 rm -rf "$smoke"
 mkdir -p "$smoke"
 ./gradlew --console=plain --quiet jmh -PjmhInclude="$smoke_benchmark\$" -PjmhProtocol="$smoke_protocol -foe true" \
