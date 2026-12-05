@@ -92,10 +92,11 @@ results page gives that time to the minute.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and
-mode are read from the OS and are `not recorded` where it has none to give. It also records the heap and the
-collector of the forks, which get no heap option, so the JVM sizes the heap from the machine's memory and a
-score can depend on it through the collector; and the commit of this repository that was measured, with a note
-when the tree had uncommitted changes. A result is not a regression budget for another machine.
+mode, and on macOS the CPU model and the memory size, are read from the OS and are `not recorded` where it has none
+to give. It also records the heap and the collector of the forks, which get no heap option, so the JVM sizes the
+heap from the machine's memory and a score can depend on it through the collector; and the commit of this
+repository that was measured, with a note when the tree had uncommitted changes. A result is not a regression
+budget for another machine.
 
 ## Reading the results
 

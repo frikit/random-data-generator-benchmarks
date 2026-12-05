@@ -126,10 +126,19 @@ def power():
     return NOT_RECORDED
 
 
+def machine_of_mac(brand, memory, cores):
+    """The CPU and the memory from what sysctl -n prints for machdep.cpu.brand_string and for hw.memsize, a number
+    of bytes. Either is empty when sysctl is missing, fails or may not be asked, and is then not recorded."""
+    try:
+        size = f"{int(memory) // 1024 ** 3} GiB"
+    except ValueError:
+        size = NOT_RECORDED
+    return f"{brand or 'model ' + NOT_RECORDED}, {cores} logical cores", size
+
+
 def machine():
     if platform.system() == "Darwin":
-        return f"{sysctl('machdep.cpu.brand_string')}, {os.cpu_count()} logical cores", \
-            f"{int(sysctl('hw.memsize')) // 1024 ** 3} GiB"
+        return machine_of_mac(sysctl("machdep.cpu.brand_string"), sysctl("hw.memsize"), os.cpu_count())
     cpu = next((line.split(":", 1)[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name")),
                platform.processor())
     memory = next(int(line.split()[1]) for line in open("/proc/meminfo") if line.startswith("MemTotal"))
@@ -210,6 +219,10 @@ def self_test():
         (power_of_mac("", ""), NOT_RECORDED),
         (fork_heap([{"jvm": "/no/such/java", "jvmArgs": []}]), NOT_RECORDED),
         (fork_heap([{"jvm": "/a/java"}, {"jvm": "/b/java"}]), NOT_RECORDED),
+        (machine_of_mac("Apple M3 Pro", "38654705664", 12), ("Apple M3 Pro, 12 logical cores", "36 GiB")),
+        # sysctl prints nothing where it is missing, fails or may not be asked: the other fields stay.
+        (machine_of_mac("Apple M3 Pro", "", 12), ("Apple M3 Pro, 12 logical cores", NOT_RECORDED)),
+        (machine_of_mac("", "", 12), ("model not recorded, 12 logical cores", NOT_RECORDED)),
     ]
     for actual, wanted in checks:
         if actual != wanted:
