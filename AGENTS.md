@@ -63,10 +63,10 @@ compared with the numbers beside it.
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
 - **While a measurement runs:** the `jmh` task starts JMH in a JVM of its own, a child of the Gradle daemon that
   runs the build. Never stop that daemon: a `./gradlew --stop` stops the daemons of its own Gradle version that
-  are registered in its Gradle user home (`~/.gradle`, unless `GRADLE_USER_HOME` names another), so it reaches a
-  run from any checkout that shares both, and no daemon of another version or another user home. An interrupted
-  run leaves nothing in `results/`, where `scripts/run.sh` moves only a finished run; its partial output stays
-  under `build/` (`build/run/`, or `build/quick/` for a quick run) until the next run of the same kind removes it.
+  are registered in its Gradle user home (by default `~/.gradle`), so it reaches a run from any checkout that
+  shares both, and no daemon of another version or another user home. An interrupted run leaves nothing in
+  `results/`, where `scripts/run.sh` moves only a finished run; its partial output stays under `build/`
+  (`build/run/`, or `build/quick/` for a quick run) until the next run of the same kind removes it.
 - **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 5; a full `scripts/run.sh` about
   25, on an otherwise idle machine.
 

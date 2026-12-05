@@ -66,9 +66,9 @@ kRandom (`io.github.frikit:krandom-*`) is random-data-generator's predecessor an
 
 Needs JDK 21 or later and an otherwise idle machine on mains power. The `jmh` task starts JMH in a JVM of its own,
 a child of the Gradle daemon that runs the build, so do not stop that daemon while a run is in progress: a
-`./gradlew --stop` stops the daemons of its own Gradle version that are registered in its Gradle user home
-(`~/.gradle`, unless `GRADLE_USER_HOME` names another), so it reaches a run from any checkout that shares both,
-and no daemon of another version or another user home. An interrupted run leaves nothing in `results/`, where
+`./gradlew --stop` stops the daemons of its own Gradle version that are registered in its Gradle user home (by
+default `~/.gradle`), so it reaches a run from any checkout that shares both, and no daemon of another version or
+another user home. An interrupted run leaves nothing in `results/`, where
 `scripts/run.sh` moves only a finished run; its partial output stays under `build/` (`build/run/`, or
 `build/quick/` for a quick run) until the next run of the same kind removes it.
 
