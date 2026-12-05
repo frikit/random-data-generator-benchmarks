@@ -7,9 +7,9 @@ Usage: python3 -I scripts/report.py              write RESULTS.md from the newes
 The newest run is the one whose environment.md records the latest start time, whatever its directory is called.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
-measurement iterations of one second, one thread, throughput in ops/s, with the GC profiler's B/op, as scripts/run.sh
-measures without --quick. Anything else is refused, so a smoke run, or a run in another mode or unit, never reaches
-RESULTS.md.
+measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
+profiler's B/op, as scripts/run.sh measures without --quick. Anything else is refused, so a smoke run, or a run in
+another mode or unit, never reaches RESULTS.md.
 """
 
 import json
@@ -51,8 +51,10 @@ WORKLOADS = {
 }
 
 # What every benchmark of a full run records, and what the page then says of the run; render() checks each of them.
-FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s",
-        "measurementIterations": 5, "measurementTime": "1 s"}
+# The two batch sizes are JMH's own (-bs, -wbs), the calls it counts as one operation: with any other value than 1
+# an ops/s is not a number of calls. The size of a BulkBenchmark batch is a parameter of the workload, not this.
+FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s", "warmupBatchSize": 1,
+        "measurementIterations": 5, "measurementTime": "1 s", "measurementBatchSize": 1}
 PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
 STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\d)T(\d\d:\d\d):\d\dZ \|$", re.MULTILINE)
 
@@ -227,6 +229,11 @@ def self_test():
         refused(root, "average-time", [dict(one, mode="avgt")], "full protocol")
         refused(root, "two-threads", [dict(one, threads=2)], "full protocol")
         refused(root, "short-iterations", [dict(one, warmupTime="50 ms", measurementTime="50 ms")], "full protocol")
+        # With a JMH batch size of 10 an operation is ten calls, and the score a tenth of the calls per second.
+        refused(root, "measurement-batches", [dict(one, measurementBatchSize=10)], "full protocol")
+        refused(root, "warmup-batches", [dict(one, warmupBatchSize=10)], "full protocol")
+        refused(root, "no-batch-size", [{key: value for key, value in one.items() if key != "measurementBatchSize"}],
+                "full protocol")
         refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
                 "not a number of ops/s")
         refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
