@@ -109,15 +109,25 @@ fi
 rm -rf "$scan"
 
 # One benchmark through the steps of a run, in the build's own JVM and for a tenth of a second: the jmh task hands
-# JMH a regex and a result directory with a space in its name whole, and scripts/redact.py leaves three files that
-# name no machine detail. Nothing here is a measurement.
+# JMH a regex and a result directory with a space in its name whole, the benchmark does not throw (-foe true, as
+# in scripts/run.sh: without it JMH goes on after a failure, exits with 0 and writes a result of no benchmark), the
+# result holds that benchmark and no other, and scripts/redact.py leaves three files that name no machine detail.
+# Nothing here is a measurement.
 smoke="$work/one benchmark"
+smoke_benchmark="io.github.frikit.rdg.benchmarks.ValueBenchmark.firstName_rdg"
 smoke_protocol="-f 0 -wi 0 -i 1 -r 100ms"
 rm -rf "$smoke"
 mkdir -p "$smoke"
-./gradlew --console=plain --quiet jmh -PjmhInclude='io.github.frikit.rdg.benchmarks.ValueBenchmark.firstName_rdg$' \
-  -PjmhProtocol="$smoke_protocol" -PjmhOutput="$repo_root/$smoke" >/dev/null || fail "the jmh task did not run"
+./gradlew --console=plain --quiet jmh -PjmhInclude="$smoke_benchmark\$" -PjmhProtocol="$smoke_protocol -foe true" \
+  -PjmhOutput="$repo_root/$smoke" >/dev/null || fail "the jmh task failed, or the benchmark it ran threw"
 [[ -s "$smoke/jmh.json" && -s "$smoke/jmh.txt" ]] || fail "the jmh task left no jmh.json and jmh.txt in '$smoke'"
+python3 -I -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as result:
+    names = [entry.get("benchmark") for entry in json.load(result)]
+if names != [sys.argv[2]]:
+    sys.exit(f"jmh.json holds {names}, not the one benchmark {sys.argv[2]}")
+' "$smoke/jmh.json" "$smoke_benchmark" || fail "the jmh task did not measure the one benchmark it was given"
 python3 -I scripts/redact.py "$smoke" "$repo_root" --protocol "$smoke_protocol" \
   --include 'ValueBenchmark.firstName_rdg$' --date "$(date +%F)" --started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --commit "not recorded" ||
