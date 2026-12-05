@@ -61,6 +61,8 @@ compared with the numbers beside it.
   touches the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
+- **While a measurement runs:** JMH runs inside a Gradle daemon, so a `./gradlew --stop` anywhere on the machine,
+  from another checkout or an IDE, ends the run, and nothing of it is kept.
 - **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 3; a full `scripts/run.sh` about
   25, on an otherwise idle machine.
 
@@ -77,7 +79,7 @@ compared with the numbers beside it.
 | `src/test/java/io/github/frikit/rdg/benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
 | `src/test/java/io/github/frikit/rdg/benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
-| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` of each full run |
+| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
 | `gradle.properties` | `coreVersion` and `coreRevision`: the core commit under test |
 

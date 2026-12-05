@@ -64,13 +64,14 @@ kRandom (`io.github.frikit:krandom-*`) is random-data-generator's predecessor an
 
 ## Running
 
-Needs JDK 21 or later and an otherwise idle machine on mains power.
+Needs JDK 21 or later and an otherwise idle machine on mains power. JMH runs inside a Gradle daemon: a
+`./gradlew --stop` anywhere on the machine while a run is in progress ends it, and nothing of it is kept.
 
 ```bash
 scripts/run.sh --quick       # a smoke run of about 3 minutes; writes build/quick/, never results/
 scripts/run.sh               # the full run (about 25 minutes); writes results/<YYYY-MM-DD>/
 python3 -I scripts/report.py # RESULTS.md from the newest full run
-scripts/check.sh             # the gate: formatting, compilation, the tests, the committed results
+scripts/check.sh             # the gate: formatting, the tests, a run's steps on one benchmark, the committed results
 git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && git push
 ```
 
@@ -78,7 +79,9 @@ Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_co
 `WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
 less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
-repository's paths and the locale arguments there, and only a finished full run is moved into `results/`.
+repository's paths and the locale arguments there, and writes `environment.md`: the protocol, the JDK, the heap and
+collector of the forks, the machine, its power source and mode, the commit of this repository and of core, and the
+library versions. Only a finished full run is moved into `results/`.
 
 ## Repository layout
 

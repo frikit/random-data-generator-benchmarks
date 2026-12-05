@@ -85,8 +85,11 @@ thread, and the JMH GC profiler, so each score has a confidence interval and an 
 pipeline works and writes to `build/quick/`, and `scripts/report.py` refuses its output.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
-library versions; each run's `environment.md` records them. A result is not a regression budget for another
-machine.
+library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and
+mode are read from the OS and are `not recorded` where it has none to give. It also records the heap and the
+collector of the forks, which get no heap option, so the JVM sizes the heap from the machine's memory and a
+score can depend on it through the collector; and the commit of this repository that was measured, with a note
+when the tree had uncommitted changes. A result is not a regression budget for another machine.
 
 ## Reading the results
 

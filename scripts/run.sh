@@ -36,6 +36,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 date="$(date +%F)"
+# The commit that is measured, taken before anything is built.
+commit="$(git rev-parse HEAD 2>/dev/null || true)"
+if [[ -z "$commit" ]]; then
+  commit="not recorded"
+elif [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+  commit="$commit, with uncommitted changes"
+fi
 if [[ "$mode" == full ]]; then
   target="results/$date"
   if [[ -e "$target" ]]; then
@@ -55,9 +62,9 @@ scripts/install_core.sh
 
 rm -rf "$work"
 mkdir -p "$work"
-./gradlew --console=plain jmh \
-  -PjmhArgs="$include $protocol -foe true -rf json -rff $repo_root/$work/jmh.json -o $repo_root/$work/jmh.txt"
-python3 -I scripts/redact.py "$work" "$repo_root" "$protocol" "$include" "$date"
+./gradlew --console=plain jmh -PjmhInclude="$include" -PjmhProtocol="$protocol -foe true" -PjmhOutput="$repo_root/$work"
+python3 -I scripts/redact.py "$work" "$repo_root" \
+  --protocol "$protocol" --include "$include" --date "$date" --commit "$commit"
 
 if [[ "$mode" == full ]]; then
   mkdir -p results

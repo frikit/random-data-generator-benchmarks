@@ -1,15 +1,21 @@
 """Remove machine details from a run's output, and write its environment.md.
 
-Usage: python3 -I scripts/redact.py <run directory> <repository root> <protocol> <benchmarks regex>
+Usage: python3 -I scripts/redact.py <run directory> <repository root> --protocol <JMH options>
+           --include <benchmarks regex> --date <YYYY-MM-DD> --commit <the benchmarks' commit>
        python3 -I scripts/redact.py --self-test
 
 A committed result names no home path, user name or host name: JMH records the JVM's path and arguments (Gradle
 passes the machine's locale among them), and jmh.txt ends with the path it was saved to. The package name
 io.github.frikit.rdg is public and stays, even where the login name is part of it.
 
+environment.md records what two runs must share to be compared: the protocol, the JDK, the heap and collector of
+the forks, the machine, its power source and mode, the commit of this repository and of core, and the library
+versions. What the machine does not tell is written as "not recorded", never guessed.
+
 scripts/run.sh calls it on each run before moving the files into results/; scripts/check.sh runs --self-test.
 """
 
+import argparse
 import getpass
 import json
 import os
@@ -41,8 +47,81 @@ def redact(text, home, user, host, repo):
     return text.replace("\0", PACKAGE)
 
 
+NOT_RECORDED = "not recorded"
+COLLECTORS = {"UseG1GC": "G1", "UseParallelGC": "Parallel", "UseSerialGC": "Serial", "UseZGC": "ZGC",
+              "UseShenandoahGC": "Shenandoah", "UseEpsilonGC": "Epsilon"}
+
+
+def output_of(command):
+    """What a command prints, or nothing when it is missing, fails or hangs: a probe never ends a finished run."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def sysctl(name):
-    return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True).stdout.strip()
+    return output_of(["sysctl", "-n", name]).strip()
+
+
+def heap(flags, arguments=()):
+    """The heap and collector in the output of java -XX:+PrintFlagsFinal, and who chose the heap."""
+    found = {name: (value, origin) for name, value, origin in
+             re.findall(r"^\s*\S+\s+(\w+)\s+:?=\s+(\S+)\s+\{[^}]*\}\s+\{([^}]*)\}", flags, re.MULTILINE)}
+    try:
+        initial, maximum = (int(found[name][0]) // 1024 ** 2 for name in ("InitialHeapSize", "MaxHeapSize"))
+    except (KeyError, ValueError):
+        return NOT_RECORDED
+    collector = next((label for flag, label in COLLECTORS.items() if found.get(flag, ("",))[0] == "true"),
+                     "collector " + NOT_RECORDED)
+    sized = ("command line" in (found["InitialHeapSize"][1], found["MaxHeapSize"][1])
+             or any(re.match(r"-Xm[sx]|-XX:\w*(HeapSize|RAM)", argument) for argument in arguments))
+    chosen = "set by a JVM argument" if sized else "the JVM's choice for this machine, no heap argument"
+    return f"{initial:,} MiB initial, {maximum:,} MiB maximum, {collector} ({chosen})"
+
+
+def fork_heap(entries):
+    """What the forks' JVM reports for the arguments JMH recorded; asked before those are redacted."""
+    jvms = {(entry.get("jvm"), tuple(entry.get("jvmArgs") or ())) for entry in entries}
+    if len(jvms) != 1 or not next(iter(jvms))[0]:
+        return NOT_RECORDED
+    jvm, arguments = next(iter(jvms))
+    return heap(output_of([jvm, *arguments, "-XX:+PrintFlagsFinal", "-version"]), arguments)
+
+
+def power_of_mac(battery, settings):
+    """The power source in the output of pmset -g batt, and the mode in that of pmset -g."""
+    source = re.search(r"Now drawing from '([^']+)'", battery)
+    mode = re.search(r"^\s*(lowpowermode|powermode)\s+(\d+)\s*$", settings, re.MULTILINE)
+    names = {"powermode": {"0": "power mode automatic", "1": "low power mode", "2": "high power mode"},
+             "lowpowermode": {"0": "low power mode off", "1": "low power mode on"}}
+    parts = [source.group(1) if source else "power source " + NOT_RECORDED,
+             names[mode.group(1)].get(mode.group(2), f"{mode.group(1)} {mode.group(2)}") if mode
+             else "power mode " + NOT_RECORDED]
+    return NOT_RECORDED if not source and not mode else ", ".join(parts)
+
+
+def power_of_linux():
+    """Mains or battery from /sys/class/power_supply, and the CPU frequency governor."""
+    supplies = pathlib.Path("/sys/class/power_supply")
+    online = [(supply / "online").read_text().strip() for supply in supplies.glob("*")
+              if (supply / "type").is_file() and (supply / "type").read_text().strip() == "Mains"
+              and (supply / "online").is_file()]
+    governor = pathlib.Path("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+    parts = [("mains power" if "1" in online else "battery power") if online else "power source " + NOT_RECORDED,
+             f"CPU governor {governor.read_text().strip()}" if governor.is_file() else "power mode " + NOT_RECORDED]
+    return NOT_RECORDED if not online and not governor.is_file() else ", ".join(parts)
+
+
+def power():
+    try:
+        if platform.system() == "Darwin":
+            return power_of_mac(output_of(["pmset", "-g", "batt"]), output_of(["pmset", "-g"]))
+        if platform.system() == "Linux":
+            return power_of_linux()
+    except (OSError, ValueError):
+        pass
+    return NOT_RECORDED
 
 
 def machine():
@@ -55,8 +134,7 @@ def machine():
     return f"{cpu}, {os.cpu_count()} logical cores", f"{memory // 1024 ** 2} GiB"
 
 
-def environment(run, date, repo, protocol, include):
-    entries = json.loads((run / "jmh.json").read_text(encoding="utf-8"))
+def environment(entries, date, repo, protocol, include, commit, forks):
     jdks = sorted({f"{e.get('vmName')} {e.get('jdkVersion')} ({e.get('vmVersion')})" for e in entries})
     properties = dict(line.split("=", 1) for line in (repo / "gradle.properties").read_text().splitlines()
                       if "=" in line and not line.startswith("#"))
@@ -71,10 +149,13 @@ def environment(run, date, repo, protocol, include):
         f"| Protocol | `{protocol}` |",
         f"| Benchmarks | `{include}`, {len(entries)} measured |",
         f"| JDK of the forks | {'; '.join(jdks)} |",
+        f"| Heap of the forks | {forks} |",
         f"| OS | {platform.system()} {platform.release()} |",
         f"| Architecture | {platform.machine()} |",
         f"| CPU | {cpu} |",
         f"| Memory | {memory} |",
+        f"| Power | {power()} |",
+        f"| random-data-generator-benchmarks | commit {commit} |",
         f"| random-data-generator-core | {properties['coreVersion']}, commit {properties['coreRevision']} |",
         "",
         "Library versions measured (gradle/libs.versions.toml):",
@@ -105,6 +186,31 @@ def self_test():
                 "Benchmark result is saved to ./build/run/jmh.json\n")
     if out != expected:
         sys.exit("redact.py self-test failed:\n" + out)
+    flags = ("   size_t InitialHeapSize      = 1073741824      {product} {ergonomic}\n"
+             "   size_t MaxHeapSize          = 17179869184     {product} {ergonomic}\n"
+             "     bool UseG1GC              = true            {product} {ergonomic}\n"
+             "     bool UseParallelGC        = false           {product} {default}\n")
+    checks = [
+        (heap(flags),
+         "1,024 MiB initial, 16,384 MiB maximum, G1 (the JVM's choice for this machine, no heap argument)"),
+        (heap(flags.replace("17179869184     {product} {ergonomic}", "2147483648      {product} {command line}")),
+         "1,024 MiB initial, 2,048 MiB maximum, G1 (set by a JVM argument)"),
+        (heap(flags, ["-Dfile.encoding=UTF-8", "-XX:MaxRAMPercentage=50"]),
+         "1,024 MiB initial, 16,384 MiB maximum, G1 (set by a JVM argument)"),
+        (heap(""), NOT_RECORDED),
+        (power_of_mac("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t98%; charging\n",
+                      " sleep                0 (sleep prevented by an application)\n powermode            0\n"),
+         "AC Power, power mode automatic"),
+        (power_of_mac("Now drawing from 'Battery Power'\n", " lowpowermode         1\n"),
+         "Battery Power, low power mode on"),
+        (power_of_mac("Now drawing from 'AC Power'\n", " sleep 0\n"), "AC Power, power mode not recorded"),
+        (power_of_mac("", ""), NOT_RECORDED),
+        (fork_heap([{"jvm": "/no/such/java", "jvmArgs": []}]), NOT_RECORDED),
+        (fork_heap([{"jvm": "/a/java"}, {"jvm": "/b/java"}]), NOT_RECORDED),
+    ]
+    for actual, wanted in checks:
+        if actual != wanted:
+            sys.exit(f"redact.py self-test failed: {actual!r} is not {wanted!r}")
     print("redact.py self-test passed.")
 
 
@@ -112,13 +218,21 @@ def main():
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return
-    run, repo, protocol, include = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
-    date = sys.argv[5] if len(sys.argv) > 5 else run.name
+    parser = argparse.ArgumentParser(description="Remove machine details from a run and write its environment.md.")
+    parser.add_argument("run", type=pathlib.Path, help="the directory that holds jmh.json and jmh.txt")
+    parser.add_argument("repo", type=pathlib.Path, help="the repository root")
+    for option in ("protocol", "include", "date", "commit"):
+        parser.add_argument("--" + option, required=True)
+    options = parser.parse_args()
+    run, repo = options.run, options.repo
     home, user, host = context()
+    # The forks' JVM is asked for its heap before its path is redacted.
+    entries = json.loads((run / "jmh.json").read_text(encoding="utf-8"))
+    forks = fork_heap(entries)
     for name in ("jmh.json", "jmh.txt"):
         path = run / name
         path.write_text(redact(path.read_text(encoding="utf-8"), home, user, host, str(repo)), encoding="utf-8")
-    text = environment(run, date, repo, protocol, include)
+    text = environment(entries, options.date, repo, options.protocol, options.include, options.commit, forks)
     (run / "environment.md").write_text(redact(text, home, user, host, str(repo)), encoding="utf-8")
 
 

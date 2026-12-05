@@ -48,21 +48,27 @@ tasks.test {
     useJUnitPlatform { includeEngines("junit-jupiter") }
 }
 
-// JMH through its own main class, as core's benchmarks do; scripts/run.sh passes the arguments (-PjmhArgs).
+// JMH through its own main class, as core's benchmarks do. scripts/run.sh passes the regex of the benchmarks
+// (-PjmhInclude), JMH's options (-PjmhProtocol, separated by spaces) and the directory that takes jmh.json and
+// jmh.txt (-PjmhOutput). The regex and the directory reach JMH as one argument each, so either may hold a space.
 tasks.register<JavaExec>("jmh") {
     group = "benchmark"
     description = "Run the JMH benchmarks; scripts/run.sh is the way to start a run."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("org.openjdk.jmh.Main")
     javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    args(providers.gradleProperty("jmhInclude").orElse("io.github.frikit.rdg.benchmarks.*").get())
     args(
         providers
-            .gradleProperty("jmhArgs")
-            .orElse("io.github.frikit.rdg.benchmarks.*")
+            .gradleProperty("jmhProtocol")
+            .orElse("")
             .get()
             .split(" ")
             .filter(String::isNotBlank),
     )
+    providers.gradleProperty("jmhOutput").orNull?.let { output ->
+        args("-rf", "json", "-rff", "$output/jmh.json", "-o", "$output/jmh.txt")
+    }
 }
 
 spotless {
