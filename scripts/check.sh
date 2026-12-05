@@ -2,8 +2,8 @@
 # The gate: run it before every commit. It checks the formatting (Spotless), compiles, runs the tests (WorkloadTest,
 # FakerResourcesTest) under strict dependency verification, checks the names the docs give, takes one benchmark
 # through the steps of a run (the jmh task, then scripts/redact.py), and checks the committed results: no file under
-# results/ names a machine path, the user or the host, and RESULTS.md is what the newest full result gives. It
-# measures nothing; scripts/run.sh does.
+# results/, however deep or hidden, names a machine path, the user or the host (a scan that it first tries on
+# made-up runs), and RESULTS.md is what the newest full result gives. It measures nothing; scripts/run.sh does.
 #
 # Usage: scripts/check.sh
 set -euo pipefail
@@ -26,28 +26,92 @@ python3 -I scripts/report.py --self-test || fail "scripts/report.py"
 # Every name the docs give (paths, classes, commands, links) still exists, and llms.txt indexes every document.
 python3 -I scripts/verify_contributor_docs.py . || fail "the docs name something that does not exist"
 
-# No file of a run names a machine path, the user or the host. Usage: no_machine_detail <what> <file>...
+work="build/check"
+mkdir -p "$work"
+
+# Nothing under a directory names a machine path, the user or the host: every regular file in it is read, down to
+# the deepest directory and hidden ones included. What cannot be listed or read fails the scan, and so does a link
+# or anything else that is not a file, since nothing vouches for what it names. Every status is checked here by
+# hand: the scan is also run where set -e does not apply. Usage: no_machine_detail <what> <directory>
 no_machine_detail() {
-  local what="$1" word
-  shift
+  local what="$1" directory="$2" word file found status
+  local -a files=()
+  [[ -d "$directory" ]] || fail "$what: '$directory' is not a directory"
+  found="$(find "$directory" ! -type f ! -type d)" || fail "$what could not be listed"
+  [[ -z "$found" ]] || fail "$what holds something that is neither a file nor a directory: $found"
+  find "$directory" -type f -print0 >"$work/scan.files" || fail "$what could not be listed"
+  while IFS= read -r -d '' file; do
+    [[ -r "$file" ]] || fail "$what holds a file that cannot be read: $file"
+    files+=("$file")
+  done <"$work/scan.files"
+  [[ ${#files[@]} -gt 0 ]] || return 0
   for word in "$HOME" "/Users/" "/home/"; do
-    if grep -lF -- "$word" "$@" >/dev/null; then
-      fail "$what names a machine path ($word): $(grep -lF -- "$word" "$@" | head -3 | tr '\n' ' ')"
-    fi
+    status=0
+    found="$(grep -lF -- "$word" "${files[@]}" 2>&1)" || status=$?
+    case "$status" in
+      0) fail "$what names a machine path ($word): $(head -3 <<<"$found" | tr '\n' ' ')" ;;
+      1) ;;
+      *) fail "$what could not be read: $found" ;;
+    esac
   done
-  # The package name io.github.frikit.rdg is public; the login name may be part of it. No grep -q here: under
-  # pipefail, sed would die of a broken pipe at the first match and the match would count as none.
+  # The package name io.github.frikit.rdg is public; the login name may be part of it.
+  sed 's/io\.github\.frikit\.rdg//g' "${files[@]}" >"$work/scan.text" || fail "$what could not be read"
   for word in "$(id -un)" "$(hostname -s 2>/dev/null || hostname)"; do
-    if [[ ${#word} -ge 3 ]] && sed 's/io\.github\.frikit\.rdg//g' "$@" | grep -w -- "$word" >/dev/null; then
-      fail "$what names the user or host ($word)"
-    fi
+    [[ ${#word} -ge 3 ]] || continue
+    status=0
+    grep -w -- "$word" "$work/scan.text" >/dev/null || status=$?
+    case "$status" in
+      0) fail "$what names the user or host ($word)" ;;
+      1) ;;
+      *) fail "$what could not be read" ;;
+    esac
   done
 }
+
+# The scan on made-up runs: it passes one that names no machine detail, and refuses a detail in a file two
+# directories down, in a hidden directory and beside the runs, the login name, a link, and a file it cannot read.
+scan="$work/scan"
+rm -rf "$scan"
+mkdir -p "$scan"/{clean,nested,hidden,beside,login,link,unreadable}/2026-12-05 "$scan/clean/2026-12-05/.logs/fork" \
+  "$scan/nested/2026-12-05/logs/fork" "$scan/hidden/2026-12-05/.logs"
+for run in "$scan"/*/2026-12-05; do
+  echo "io.github.frikit.rdg.benchmarks.ValueBenchmark.firstName_rdg in <jdk>/bin/java" >"$run/jmh.txt"
+done
+echo "# VM invoker: <jdk>/bin/java" >"$scan/clean/2026-12-05/.logs/fork/1.txt"
+echo "saved to /home/sample/benchmarks/jmh.json" >"$scan/nested/2026-12-05/logs/fork/1.txt"
+echo "saved to /Users/sample/benchmarks/jmh.json" >"$scan/hidden/2026-12-05/.logs/1.txt"
+echo "saved to /home/sample/benchmarks/jmh.json" >"$scan/beside/notes.txt"
+echo "run by $(id -un)" >"$scan/login/2026-12-05/environment.md"
+ln -s "../jmh.txt" "$scan/link/2026-12-05/latest"
+chmod 000 "$scan/unreadable/2026-12-05/jmh.txt"
+
+# Usage: scan_refuses <made-up run> <what the scan must say of it>
+scan_refuses() {
+  local said
+  if said="$(no_machine_detail "a made-up run" "$scan/$1" 2>&1)"; then
+    fail "the scan for machine details passes a made-up run: $1"
+  fi
+  [[ "$said" == *"$2"* ]] || fail "the scan for machine details refuses the made-up run '$1' with: $said"
+}
+(no_machine_detail "a made-up run" "$scan/clean") || fail "the scan for machine details refuses a run that has none"
+scan_refuses nested "names a machine path (/home/): $scan/nested/2026-12-05/logs/fork/1.txt"
+scan_refuses hidden "names a machine path (/Users/): $scan/hidden/2026-12-05/.logs/1.txt"
+scan_refuses beside "names a machine path (/home/): $scan/beside/notes.txt"
+# A name of fewer than three characters is not looked for.
+if [[ "$(id -un)" == ???* ]]; then
+  scan_refuses login "names the user or host ($(id -un))"
+fi
+scan_refuses link "neither a file nor a directory: $scan/link/2026-12-05/latest"
+# The superuser reads a file whatever its mode.
+if [[ ! -r "$scan/unreadable/2026-12-05/jmh.txt" ]]; then
+  scan_refuses unreadable "a file that cannot be read"
+fi
+rm -rf "$scan"
 
 # One benchmark through the steps of a run, in the build's own JVM and for a tenth of a second: the jmh task hands
 # JMH a regex and a result directory with a space in its name whole, and scripts/redact.py leaves three files that
 # name no machine detail. Nothing here is a measurement.
-smoke="build/check/one benchmark"
+smoke="$work/one benchmark"
 smoke_protocol="-f 0 -wi 0 -i 1 -r 100ms"
 rm -rf "$smoke"
 mkdir -p "$smoke"
@@ -59,10 +123,13 @@ python3 -I scripts/redact.py "$smoke" "$repo_root" --protocol "$smoke_protocol" 
   --commit "not recorded" ||
   fail "scripts/redact.py on the output of a run"
 [[ -s "$smoke/environment.md" ]] || fail "scripts/redact.py wrote no environment.md"
-no_machine_detail "the output of a run" "$smoke"/*
+no_machine_detail "the output of a run" "$smoke"
 
+# Everything under results/, whether or not it is in the directory of a run.
+if [[ -d results ]]; then
+  no_machine_detail "results/" results
+fi
 if compgen -G "results/*/*" >/dev/null; then
-  no_machine_detail "results/" results/*/*
   python3 -I scripts/report.py --check || fail "RESULTS.md is stale"
 fi
 
