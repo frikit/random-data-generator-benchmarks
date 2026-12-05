@@ -308,9 +308,12 @@ def self_test():
         """What write_runs puts in an archive of its own is refused as a whole, with this reason, by the two calls
         that every use of this script makes: newest_result() on the archive, then render() on what it returns."""
         with tempfile.TemporaryDirectory() as directory:
-            write_runs(pathlib.Path(directory))
+            # The archive is a directory of its own in there, so that a case can put something else in its place.
+            archive = pathlib.Path(directory) / "results"
+            archive.mkdir()
+            write_runs(archive)
             try:
-                render(newest_result(pathlib.Path(directory)))
+                render(newest_result(archive))
             except SystemExit as refusal:
                 if not all(part in str(refusal.code) for part in because):
                     sys.exit(f"report.py self-test failed: {case} was refused with: {refusal.code}")
@@ -413,6 +416,8 @@ def self_test():
             more(root / "2026-12-05")
         return write_runs
 
+    archive_refused("a run whose jmh.json was cut short", ("results/2026-12-05/jmh.json is not JSON",),
+                    run_with(lambda run: (run / "jmh.json").write_text("[{", encoding="utf-8")))
     archive_refused("a run with a fourth file", ("results/2026-12-05/", "holds 'notes.txt'"),
                     run_with(lambda run: (run / "notes.txt").write_text("a note\n", encoding="utf-8")))
     archive_refused("a run with a hidden file", ("results/2026-12-05/", "holds '.DS_Store'"),
@@ -493,11 +498,25 @@ def self_test():
                     newer_run_without_result)
     archive_refused("an older run without a start time", ("results/2026-12-01/", "no start time"),
                     older_run_without_start)
-    archive_refused("an older run of ten operations a call", ("results/2026-12-01/", "-opi 1"),
+    archive_refused("an older run of ten operations a call", ("results/2026-12-01/", "protocol of a full run"),
                     older_run_of_ten_operations)
     archive_refused("an archive without a run", ("run scripts/run.sh first",),
                     lambda root: (root / ".gitkeep").write_text("", encoding="utf-8"))
     archive_refused("an archive that is not there", ("run scripts/run.sh first",), lambda root: root.rmdir())
+
+    # results/ itself is a directory: not a file, and not a link, even to an archive that would pass.
+    def file_in_its_place(root):
+        root.rmdir()
+        root.write_text("", encoding="utf-8")
+
+    def link_in_its_place(root):
+        root.rmdir()
+        write(root.parent / "elsewhere", "2026-12-05", [one], "2026-12-05T10:00:00Z")
+        root.symlink_to("elsewhere", target_is_directory=True)
+
+    archive_refused("a file in the place of results/", ("results/ is not a directory",), file_in_its_place)
+    archive_refused("a link to an archive in the place of results/", ("results/ is not a directory",),
+                    link_in_its_place)
 
     # An archive with nothing but the empty .gitkeep has no run, and neither has one that is not there.
     with tempfile.TemporaryDirectory() as directory:
