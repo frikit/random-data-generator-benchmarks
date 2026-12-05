@@ -34,12 +34,12 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   String lengths cannot be set alike in every library and stay at each library's default, which shows in the B/op
   column: random-data-generator structural 5 to 20 characters, Easy Random and k-random 1 to 31, Instancio 3 to
   10, PODAM 10, JavaFixture 128.
-- **Complete results.** `WorkloadTest` calls every benchmark method five times and fails unless every value and
-  String field is not empty, no field is null down to the deepest object, every list has exactly three elements, a
-  batch has its size, no instance and no equal object appears twice in one result, every primitive field takes
-  more than one value, every email address and semantic email has an `@` and no structural one has, and the five
-  results are not all the same. It also checks that every benchmark class JMH lists is one it checks.
-  `scripts/run.sh` runs it before measuring.
+- **Complete results.** `WorkloadTest` calls every benchmark method five times, a batch method five times at each
+  of its two sizes, and fails unless every value and String field is not empty, no field is null down to the
+  deepest object, every list has exactly three elements, a batch has its size, no instance and no equal object
+  appears twice in one result, every primitive field takes more than one value, every email address and semantic
+  email has an `@` and no structural one has, and the five results are not all the same. It also checks that every
+  benchmark class JMH lists is one it checks. `scripts/run.sh` runs it before measuring.
 - **Batches by one rule.** A library's own list call on its prepared state where it has one
   (random-data-generator `generateList`, Easy Random and k-random `objects`, Instancio `ofList(model)`), otherwise a
   loop of single calls into an `ArrayList`.

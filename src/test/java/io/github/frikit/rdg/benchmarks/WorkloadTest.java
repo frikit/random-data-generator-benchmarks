@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
@@ -39,7 +40,8 @@ import org.openjdk.jmh.annotations.Param;
 
 /**
  * Every benchmark method does the work its workload names, so that no library is fast because it does less. Each is
- * called five times on freshly prepared state, and each result must be complete:
+ * called five times on freshly prepared state, a batch method once for each batch size JMH runs it with, and each
+ * result must be complete:
  *
  * <ul>
  *   <li>a value, and every String field, is not empty;
@@ -62,7 +64,11 @@ class WorkloadTest {
 
     @TestFactory
     Stream<DynamicTest> everyBenchmarkMethodDoesItsWorkload() {
-        return benchmarkMethods().map(method -> DynamicTest.dynamicTest(name(method), () -> check(method)));
+        return benchmarkMethods()
+                .flatMap(method -> parameterValues(method).stream().map(value -> {
+                    String name = value == null ? name(method) : name(method) + ", " + value + " per batch";
+                    return DynamicTest.dynamicTest(name, () -> check(method, value));
+                }));
     }
 
     @Test
@@ -101,12 +107,30 @@ class WorkloadTest {
         return method.getDeclaringClass().getSimpleName() + "." + method.getName();
     }
 
-    private static void check(Method method) throws Exception {
+    /**
+     * The values JMH runs a method with: those of the {@link Param} field of its states, or one {@code null} when no
+     * state has such a field.
+     */
+    private static List<String> parameterValues(Method method) {
+        List<String> values = new ArrayList<>();
+        for (Class<?> state : method.getParameterTypes()) {
+            for (Field field : state.getDeclaredFields()) {
+                Param param = field.getAnnotation(Param.class);
+                if (param != null) {
+                    assertTrue(values.isEmpty(), name(method) + " has more than one @Param field");
+                    values.addAll(List.of(param.value()));
+                }
+            }
+        }
+        return values.isEmpty() ? Collections.singletonList(null) : values;
+    }
+
+    private static void check(Method method, String parameterValue) throws Exception {
         Object benchmark = method.getDeclaringClass().getDeclaredConstructor().newInstance();
         Object[] arguments = new Object[method.getParameterCount()];
         Integer batchSize = null;
         for (int i = 0; i < arguments.length; i++) {
-            arguments[i] = state(method.getParameterTypes()[i]);
+            arguments[i] = state(method.getParameterTypes()[i], parameterValue);
             if (arguments[i] instanceof BulkBenchmark.Batch batch) {
                 batchSize = batch.size;
             }
@@ -143,13 +167,12 @@ class WorkloadTest {
                 values.size() > 1, name(method) + ": " + field + " had the same value in all results: " + values));
     }
 
-    /** A JMH state, prepared as JMH prepares it: its no-argument constructor, then its first {@link Param} value. */
-    private static Object state(Class<?> type) throws Exception {
+    /** A JMH state, prepared as JMH prepares it: its no-argument constructor, then the value of its {@link Param}. */
+    private static Object state(Class<?> type, String parameterValue) throws Exception {
         Object state = type.getDeclaredConstructor().newInstance();
-        for (var field : type.getDeclaredFields()) {
-            Param param = field.getAnnotation(Param.class);
-            if (param != null) {
-                field.setInt(state, Integer.parseInt(param.value()[0]));
+        for (Field field : type.getDeclaredFields()) {
+            if (field.isAnnotationPresent(Param.class)) {
+                field.setInt(state, Integer.parseInt(parameterValue));
             }
         }
         return state;
