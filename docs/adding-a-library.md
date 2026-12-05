@@ -11,7 +11,8 @@ path with the others; the README's "Considered and left out" table lists the one
 2. **State.** Prepare it once per thread: a `@State(Scope.Thread)` class in `Libraries.java` (objects) or
    `ValueBenchmark.java` (values), built the way the library's documentation builds it for repeated use. Set every
    list to `Fixtures.LIST_SIZE` elements and no field to null; if the library cannot, it does not qualify for that
-   workload.
+   workload. A state that keeps something from every call, and so grows or can run out of values, is built again
+   for each iteration instead (`@Setup(Level.Iteration)`, as `Libraries.Rdg` is), and docs/methodology.md says so.
 3. **Methods.** One `@Benchmark` method per workload it can do, named `<workload>_<library>`, in the class of that
    workload. A workload it has no equivalent call for gets no method.
 4. **Test.** `./gradlew test`: `WorkloadTest` finds the new methods by their annotation and checks their results.

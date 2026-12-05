@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
@@ -36,7 +37,9 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Param;
+import org.openjdk.jmh.annotations.Setup;
 
 /**
  * Every benchmark method does the work its workload names, so that no library is fast because it does less. Each is
@@ -54,6 +57,10 @@ import org.openjdk.jmh.annotations.Param;
  *   <li>the five results are not all the same.
  * </ul>
  *
+ * <p>A semantic method is also run through the iterations of a fork, since realistic values come from lists that end:
+ * eight iterations of 40,000 users, on a state that is prepared for each iteration the way JMH prepares it. No call
+ * may fail, as one does when a generator has no new value left for a field it keeps unique.
+ *
  * <p>And every class with a benchmark, as JMH lists them, is one that this test checks.
  */
 class WorkloadTest {
@@ -61,6 +68,14 @@ class WorkloadTest {
     private static final List<Class<?>> BENCHMARKS =
             List.of(ValueBenchmark.class, ObjectBenchmark.class, BulkBenchmark.class);
     private static final int CALLS = 5;
+    /** The iterations of one fork of a full run: three of warm-up and five measured (scripts/run.sh). */
+    private static final int FORK_ITERATIONS = 8;
+    /**
+     * The users of one iteration. Eight iterations of them are more than one random-data-generator generator gave
+     * before it had no new email address left when this was written (293,054), so a state that is not prepared again
+     * for each iteration fails here.
+     */
+    private static final int USERS_PER_ITERATION = 40_000;
 
     @TestFactory
     Stream<DynamicTest> everyBenchmarkMethodDoesItsWorkload() {
@@ -68,6 +83,16 @@ class WorkloadTest {
                 .flatMap(method -> parameterValues(method).stream().map(value -> {
                     String name = value == null ? name(method) : name(method) + ", " + value + " per batch";
                     return DynamicTest.dynamicTest(name, () -> check(method, value));
+                }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> everySemanticMethodLastsAFork() {
+        return benchmarkMethods()
+                .filter(method -> method.getName().startsWith("semantic"))
+                .flatMap(method -> parameterValues(method).stream().map(value -> {
+                    String name = value == null ? name(method) : name(method) + ", " + value + " per batch";
+                    return DynamicTest.dynamicTest(name, () -> runFork(method, value));
                 }));
     }
 
@@ -125,12 +150,39 @@ class WorkloadTest {
         return values.isEmpty() ? Collections.singletonList(null) : values;
     }
 
+    /** As many iterations as a fork has, on one set of states, each of {@link #USERS_PER_ITERATION} users. */
+    private static void runFork(Method method, String parameterValue) throws Exception {
+        Object benchmark = method.getDeclaringClass().getDeclaredConstructor().newInstance();
+        Object[] arguments = new Object[method.getParameterCount()];
+        for (int i = 0; i < arguments.length; i++) {
+            arguments[i] = state(method.getParameterTypes()[i], parameterValue);
+        }
+        int usersPerCall = parameterValue == null ? 1 : Integer.parseInt(parameterValue);
+        for (int iteration = 1; iteration <= FORK_ITERATIONS; iteration++) {
+            for (Object state : arguments) {
+                setUp(state, Level.Iteration);
+            }
+            for (int users = 0; users < USERS_PER_ITERATION; users += usersPerCall) {
+                try {
+                    assertNotNull(method.invoke(benchmark, arguments), name(method) + " returned null");
+                } catch (InvocationTargetException failure) {
+                    throw new AssertionError(
+                            name(method) + " failed in iteration " + iteration + " of " + FORK_ITERATIONS + ", after "
+                                    + ((iteration - 1) * USERS_PER_ITERATION + users) + " users of this fork: "
+                                    + failure.getCause(),
+                            failure.getCause());
+                }
+            }
+        }
+    }
+
     private static void check(Method method, String parameterValue) throws Exception {
         Object benchmark = method.getDeclaringClass().getDeclaredConstructor().newInstance();
         Object[] arguments = new Object[method.getParameterCount()];
         Integer batchSize = null;
         for (int i = 0; i < arguments.length; i++) {
             arguments[i] = state(method.getParameterTypes()[i], parameterValue);
+            setUp(arguments[i], Level.Iteration);
             if (arguments[i] instanceof BulkBenchmark.Batch batch) {
                 batchSize = batch.size;
             }
@@ -167,7 +219,11 @@ class WorkloadTest {
                 values.size() > 1, name(method) + ": " + field + " had the same value in all results: " + values));
     }
 
-    /** A JMH state, prepared as JMH prepares it: its no-argument constructor, then the value of its {@link Param}. */
+    /**
+     * A JMH state at the start of a fork, prepared as JMH prepares it: its no-argument constructor, the value of its
+     * {@link Param}, then its {@link Setup} methods of {@link Level#Trial}. Those of {@link Level#Iteration} are the
+     * caller's to run, before each iteration.
+     */
     private static Object state(Class<?> type, String parameterValue) throws Exception {
         Object state = type.getDeclaredConstructor().newInstance();
         for (Field field : type.getDeclaredFields()) {
@@ -175,7 +231,23 @@ class WorkloadTest {
                 field.setInt(state, Integer.parseInt(parameterValue));
             }
         }
+        setUp(state, Level.Trial);
         return state;
+    }
+
+    /** Runs a state's {@link Setup} methods of one level; no state here prepares anything for each invocation. */
+    private static void setUp(Object state, Level level) throws Exception {
+        for (Method method : state.getClass().getDeclaredMethods()) {
+            Setup setup = method.getAnnotation(Setup.class);
+            if (setup != null) {
+                assertTrue(
+                        setup.value() != Level.Invocation,
+                        state.getClass().getSimpleName() + "." + method.getName() + " is set up for each invocation");
+                if (setup.value() == level) {
+                    method.invoke(state);
+                }
+            }
+        }
     }
 
     /** The checks of one result: what it has seen so far, so that no instance or equal object appears twice. */

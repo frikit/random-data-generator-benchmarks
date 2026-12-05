@@ -24,9 +24,10 @@ compared with the numbers beside it.
 5. **Performance only.** Compare how fast and how much memory, never which library is better at anything else; the
    README presents tables, not a ranking.
 6. **Fairness, for every library alike** ([docs/methodology.md](docs/methodology.md)): state prepared once per JMH
-   thread; the fixtures are JavaBeans; every list has `Fixtures.LIST_SIZE` elements; no field is left null;
-   structural and semantic workloads stay apart; a library without an equivalent workload has no method, not a
-   stand-in that does less. `WorkloadTest` must pass for every benchmark method; never weaken it to let one pass.
+   thread (only a state that grows with every call is built again for each iteration); the fixtures are JavaBeans;
+   every list has `Fixtures.LIST_SIZE` elements; no field is left null; structural and semantic workloads stay
+   apart; a library without an equivalent workload has no method, not a stand-in that does less. `WorkloadTest`
+   must pass for every benchmark method; never weaken it to let one pass.
 7. **jqwik is not used.** No jqwik module, and no library that depends on it: Fixture Monkey, which does, is left
    out (owner's decision, 2026-11-30). The test task runs the Jupiter engine only.
 8. **No machine detail in a committed result**: no home path, user name or host name, and the JDK's and the

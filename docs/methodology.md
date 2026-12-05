@@ -24,6 +24,19 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   its `ObjectGenerator`s and `Generator`s, DataFaker and JavaFaker their `Faker`, Easy Random and k-random their
   instance, Instancio a prebuilt `Model` (`Instancio.create(type)` would rebuild its specification on every call),
   PODAM its `PodamFactory`, JavaFixture its `Fixture`, Mockneat its units, jfairy its `Fairy`.
+- **One state is prepared again for each iteration.** random-data-generator's `ObjectGenerator`s are built anew
+  before every iteration (`@Setup(Level.Iteration)` in `Libraries.Rdg`), outside the measured time. A generator
+  keeps every value it has given a field whose name is unique by default, `email` and `id` in the fixtures, for as
+  long as it lives, and it fails when no new value is left: when this was written, one generator gave 293,054
+  users in US English before it had no new email address. Kept for a whole fork, a generator would measure a set
+  that the earlier iterations had filled, so its score would fall with the length of the run, and a fork that made
+  more users than that would end the run with an error. Fresh generators hold one iteration's values at most, so
+  the benchmark is sound while one iteration of one second makes fewer semantic users than a generator can give;
+  `WorkloadTest` runs every semantic method through eight iterations of 40,000 users. Within an iteration the
+  generator still keeps its unique values, which no other library here does: that is the library's default and is
+  measured as such. Building the generators takes a fraction of a millisecond and about 10 KB once the JVM is
+  warm, which does not show in the B/op column. The seed is 7 in every iteration, so each one generates the same
+  objects.
 - **The same objects.** The fixtures are JavaBeans (private fields, getters and setters, a no-argument
   constructor), the one shape every object library fills with its default strategy: PODAM leaves the fields of a
   public-field class null, and Easy Random and k-random leave the list of a record empty.
