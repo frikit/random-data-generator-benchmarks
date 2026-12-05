@@ -1,11 +1,15 @@
 """Turn the newest full run under results/ into RESULTS.md: one table per workload, a row per library.
 
 Usage: python3 -I scripts/report.py              write RESULTS.md from the newest run under results/
-       python3 -I scripts/report.py --check      fail if RESULTS.md is not what the newest run gives
+       python3 -I scripts/report.py --check      fail if a directory under results/ is not a full run, or if
+                                                 RESULTS.md is not what the newest run gives; with no run under
+                                                 results/ there is nothing to check
        python3 -I scripts/report.py --self-test  check this script on made-up results in a temporary directory
 
-The newest run is the one whose environment.md records the latest start time, to the second, whatever its directory
-is called.
+Every directory directly under results/ is a run, a hidden one too, and every one of them is checked before the
+page is written or compared, not only the newest: it has jmh.json, jmh.txt and environment.md, and it was measured
+as below. The newest run is the one whose environment.md records the latest start time, to the second, whatever
+its directory is called.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
@@ -60,6 +64,7 @@ FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmu
 PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
 STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \|$", re.MULTILINE)
 RECORDED = re.compile(r"^\| Protocol \| `([^`]*)` \|$", re.MULTILINE)
+RUN_FILES = ("jmh.json", "jmh.txt", "environment.md")
 
 
 def started(run):
@@ -88,11 +93,33 @@ def one_call_per_operation(run):
                  "Measure again with scripts/run.sh.")
 
 
+def runs(results):
+    """The runs of an archive: every directory directly under results/, a hidden one like any other. This is the one
+    list of them, for writing RESULTS.md and for the gate (scripts/check.sh calls --check), and each is checked."""
+    return sorted(path for path in results.iterdir() if path.is_dir()) if results.is_dir() else []
+
+
+def checked(run):
+    """The benchmarks of a run that has the three files scripts/run.sh leaves and was measured with the full
+    protocol; any other directory is refused."""
+    for file in RUN_FILES:
+        if not (run / file).is_file() or not (run / file).stat().st_size:
+            sys.exit(f"results/{run.name}/ has no {file}, or an empty one: every directory under results/ must be "
+                     f"a run that scripts/run.sh wrote, with {', '.join(RUN_FILES)}. Move anything else out of "
+                     "results/.")
+    started(run)
+    one_call_per_operation(run)
+    return measured(run / "jmh.json")
+
+
 def newest_result(results):
-    runs = [path.parent for path in results.glob("*/jmh.json")]
-    if not runs:
-        sys.exit("No results/<date>/jmh.json yet: run scripts/run.sh first.")
-    return max(runs, key=lambda run: (started(run), run.name)) / "jmh.json"
+    """The jmh.json of the run that started last, once every run of the archive has been checked."""
+    archive = runs(results)
+    if not archive:
+        sys.exit("No run under results/ yet: run scripts/run.sh first.")
+    for run in archive:
+        checked(run)
+    return max(archive, key=lambda run: (started(run), run.name)) / "jmh.json"
 
 
 def is_number(value):
@@ -154,7 +181,8 @@ def measured(path):
 
 
 def render(path):
-    entries = measured(path)
+    run = path.parent
+    entries = checked(run)
     rows = {}
     for entry in entries:
         workload, library = entry["benchmark"].rsplit(".", 1)[1].split("_", 1)
@@ -162,8 +190,6 @@ def render(path):
         metric = entry["primaryMetric"]
         allocation = entry["secondaryMetrics"]["gc.alloc.rate.norm"].get("score")
         rows.setdefault((workload, size), []).append((library, metric["score"], metric.get("scoreError"), allocation))
-    run = path.parent
-    one_call_per_operation(run)
     # The page gives the start to the minute; the seconds only tell two runs apart.
     start = started(run)
     day, minute = start[:10], start[11:16]
@@ -220,12 +246,26 @@ def self_test():
             return
         sys.exit(f"report.py self-test failed: {name} was rendered")
 
-    def write(root, name, entries, start, protocol=full):
+    def write(root, name, entries, start, protocol=full, without=()):
         (root / name).mkdir(parents=True)
-        (root / name / "jmh.json").write_text(json.dumps(entries), encoding="utf-8")
         text = ("# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
                 + (f"| Protocol | `{protocol}` |\n" if protocol else ""))
-        (root / name / "environment.md").write_text(text, encoding="utf-8")
+        files = {"jmh.json": json.dumps(entries), "jmh.txt": "# Run complete.\n", "environment.md": text}
+        for file in files:
+            if file not in without:
+                (root / name / file).write_text(files[file], encoding="utf-8")
+
+    def archive_refused(case, because, write_runs):
+        """The runs that write_runs puts in an archive of their own are refused as a whole, with this reason."""
+        with tempfile.TemporaryDirectory() as directory:
+            write_runs(pathlib.Path(directory))
+            try:
+                newest_result(pathlib.Path(directory))
+            except SystemExit as refusal:
+                if not all(part in str(refusal.code) for part in because):
+                    sys.exit(f"report.py self-test failed: {case} was refused with: {refusal.code}")
+                return
+            sys.exit(f"report.py self-test failed: {case} was accepted")
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
@@ -283,13 +323,60 @@ def self_test():
             sys.exit("report.py self-test failed: a benchmark that allocates nothing has no B/op of 0")
         refused(root, "unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
         refused(root, "no-start-time", [one], "records no start time", start=None)
-        try:
-            newest_result(root)
-        except SystemExit as refusal:
-            if "records no start time" not in str(refusal.code):
-                sys.exit(f"report.py self-test failed: {refusal.code}")
-        else:
-            sys.exit("report.py self-test failed: a directory without a start time was accepted as a run")
+        for file in ("jmh.json", "jmh.txt", "environment.md"):
+            write(root, "without-" + file, [one], "2026-12-05T10:00:00Z", without=[file])
+            try:
+                render(root / ("without-" + file) / "jmh.json")
+            except SystemExit as refusal:
+                if f"has no {file}" not in str(refusal.code):
+                    sys.exit(f"report.py self-test failed: a run without {file} was refused with: {refusal.code}")
+            else:
+                sys.exit(f"report.py self-test failed: a run without {file} was rendered")
+
+    # Every directory under results/ is a run and is checked, not only the newest: the archive is refused for an
+    # older quick run, for a newer directory that lacks a file of a run, and for one that records no start time.
+    quick = dict(one, forks=1, warmupIterations=1, measurementIterations=2)
+
+    def older_quick_run(root):
+        write(root, "2026-12-01", [quick], "2026-12-01T10:00:00Z", protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1")
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+
+    def newer_run_without_result(root):
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+        write(root, "2026-12-03", [one], "2026-12-03T10:00:00Z", without=["jmh.json"])
+
+    def older_run_without_start(root):
+        write(root, "2026-12-01", [one], None)
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+
+    def older_run_of_ten_operations(root):
+        write(root, "2026-12-01", [one], "2026-12-01T10:00:00Z", protocol=full.replace("-opi 1", "-opi 10"))
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+
+    def empty_directory(root):
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+        (root / ".kept").mkdir()
+
+    archive_refused("an older quick run", ("results/2026-12-01/", "full protocol"), older_quick_run)
+    archive_refused("a newer run without jmh.json", ("results/2026-12-03/", "has no jmh.json"),
+                    newer_run_without_result)
+    archive_refused("an older run without a start time", ("results/2026-12-01/", "no start time"),
+                    older_run_without_start)
+    archive_refused("an older run of ten operations a call", ("results/2026-12-01/", "-opi 1"),
+                    older_run_of_ten_operations)
+    archive_refused("a hidden empty directory", ("results/.kept/", "has no jmh.json"), empty_directory)
+    archive_refused("an archive without a run", ("run scripts/run.sh first",),
+                    lambda root: (root / ".gitkeep").write_text("", encoding="utf-8"))
+
+    # A run in a hidden directory is a run like any other, and a file beside the runs is none.
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        (root / ".gitkeep").write_text("", encoding="utf-8")
+        if runs(root):
+            sys.exit(f"report.py self-test failed: an archive without a directory has the runs {runs(root)}")
+        write(root, ".previous", [one], "2026-12-02T10:00:00Z")
+        if newest_result(root) != root / ".previous" / "jmh.json":
+            sys.exit("report.py self-test failed: the run in a hidden directory was not found")
 
     # Two runs that started within one minute: the later second is the newer, though its directory sorts first.
     with tempfile.TemporaryDirectory() as directory:
@@ -310,6 +397,9 @@ def main():
         return
     if arguments not in ([], ["--check"]):
         sys.exit(__doc__)
+    if arguments and not runs(RESULTS):
+        print("results/ holds no run yet: there is nothing to check RESULTS.md against.")
+        return
     result = newest_result(RESULTS)
     text = render(result)
     if arguments:
