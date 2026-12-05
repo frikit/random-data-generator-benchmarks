@@ -87,7 +87,8 @@ that was not measured the way the results page says: an empty one, other fork or
 are not one second, more than one thread, a JMH batch size other than 1 (`-bs`, `-wbs`: JMH would count that many
 calls as one operation), a mode other than throughput, a unit other than ops/s, or a benchmark without a B/op
 figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). The newest run is the one whose
-`environment.md` records the latest start time, whatever its directory is called.
+`environment.md` records the latest start time, compared to the second, whatever its directory is called; the
+results page gives that time to the minute.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and

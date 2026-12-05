@@ -4,7 +4,8 @@ Usage: python3 -I scripts/report.py              write RESULTS.md from the newes
        python3 -I scripts/report.py --check      fail if RESULTS.md is not what the newest run gives
        python3 -I scripts/report.py --self-test  check this script on made-up results in a temporary directory
 
-The newest run is the one whose environment.md records the latest start time, whatever its directory is called.
+The newest run is the one whose environment.md records the latest start time, to the second, whatever its directory
+is called.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
@@ -56,17 +57,18 @@ WORKLOADS = {
 FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s", "warmupBatchSize": 1,
         "measurementIterations": 5, "measurementTime": "1 s", "measurementBatchSize": 1}
 PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
-STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\d)T(\d\d:\d\d):\d\dZ \|$", re.MULTILINE)
+STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \|$", re.MULTILINE)
 
 
 def started(run):
-    """The UTC day and minute a run started, as scripts/redact.py wrote them to its environment.md."""
+    """When a run started, as scripts/redact.py wrote it to its environment.md: a UTC time to the second, in a form
+    whose order as text is its order in time (2026-12-05T14:03:22Z)."""
     environment = run / "environment.md"
     match = STARTED.search(environment.read_text(encoding="utf-8")) if environment.is_file() else None
     if not match:
         sys.exit(f"results/{run.name}/environment.md records no start time: every directory under results/ must be "
                  "a run that scripts/run.sh wrote. Move anything else out of results/.")
-    return match.groups()
+    return match.group(1)
 
 
 def newest_result(results):
@@ -144,7 +146,9 @@ def render(path):
         allocation = entry["secondaryMetrics"]["gc.alloc.rate.norm"].get("score")
         rows.setdefault((workload, size), []).append((library, metric["score"], metric.get("scoreError"), allocation))
     run = path.parent
-    day, minute = started(run)
+    # The page gives the start to the minute; the seconds only tell two runs apart.
+    start = started(run)
+    day, minute = start[:10], start[11:16]
     lines = [
         "# Results",
         "",
@@ -258,6 +262,16 @@ def self_test():
                 sys.exit(f"report.py self-test failed: {refusal.code}")
         else:
             sys.exit("report.py self-test failed: a directory without a start time was accepted as a run")
+
+    # Two runs that started within one minute: the later second is the newer, though its directory sorts first.
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        write(root, "2026-12-05-first", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T10:15:01Z")
+        write(root, "2026-12-05", [entry("firstName_rdg", 2.0, 1.0)], "2026-12-05T10:15:59Z")
+        if newest_result(root) != root / "2026-12-05" / "jmh.json":
+            sys.exit(f"report.py self-test failed: of two runs of one minute, the newest is {newest_result(root)}")
+        if "started on 2026-12-05 at 10:15 UTC" not in render(newest_result(root)):
+            sys.exit("report.py self-test failed: the page does not give the start time to the minute")
     print("report.py self-test passed.")
 
 
