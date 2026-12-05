@@ -92,13 +92,14 @@ measurement iterations; it checks that the pipeline works and writes to `build/q
 refuses its output. It refuses every result that was not measured the way the results page says: an empty one,
 other fork or iteration counts, iterations that are not one second, more than one thread, a JMH batch size other
 than 1 (`-bs`, `-wbs`: JMH would count that many calls as one operation), a run whose `environment.md` does not
-record `-opi 1` (JMH would count one call as that many operations, and its `jmh.json` does not say so), a mode
-other than throughput, a unit other than ops/s, or a benchmark without a B/op figure from the GC profiler (zero
-is one; none, or JMH's `NaN`, is not). It checks every directory under `results/` that way, a hidden one too,
-before it writes the page and when `scripts/check.sh` compares the page, and each must hold the three files of a
-run: an older quick run, or a newer directory without its `jmh.json`, fails the gate. The newest run is the one
-whose `environment.md` records the latest start time, compared to the second, whatever its directory is called;
-the results page gives that time to the minute.
+record, to the letter, the JMH options of a full run (with another `-opi` JMH would count one call as that many
+operations, and its `jmh.json` does not say so; the options have one definition, in `scripts/report.py`, and
+`scripts/run.sh` measures with it), a mode other than throughput, a unit other than ops/s, or a benchmark without
+a B/op figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). It checks every directory under
+`results/` that way, a hidden one too, before it writes the page and when `scripts/check.sh` compares the page,
+and each must hold the three files of a run: an older quick run, or a newer directory without its `jmh.json`,
+fails the gate. The newest run is the one whose `environment.md` records the latest start time, compared to the
+second, whatever its directory is called; the results page gives that time to the minute.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and

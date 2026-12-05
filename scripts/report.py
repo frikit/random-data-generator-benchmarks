@@ -4,6 +4,7 @@ Usage: python3 -I scripts/report.py              write RESULTS.md from the newes
        python3 -I scripts/report.py --check      fail if a directory under results/ is not a full run, or if
                                                  RESULTS.md is not what the newest run gives; with no run under
                                                  results/ there is nothing to check
+       python3 -I scripts/report.py --protocol   print the JMH options of a full run, for scripts/run.sh
        python3 -I scripts/report.py --self-test  check this script on made-up results in a temporary directory
 
 Every directory directly under results/ is a run, a hidden one too, and every one of them is checked before the
@@ -14,8 +15,10 @@ its directory is called.
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
 profiler's B/op, as scripts/run.sh measures without --quick. Anything else is refused, so a smoke run, or a run in
-another mode or unit, never reaches RESULTS.md. All of that is read from jmh.json but the operations of one call
-(JMH's -opi), which it does not record: they are read from the protocol that environment.md records.
+another mode or unit, never reaches RESULTS.md. That is checked twice: in what jmh.json records of each benchmark,
+and in the protocol that environment.md records, which must be the options of a full run to the letter, since
+jmh.json does not record the operations of one call (JMH's -opi). Those options have one definition, here
+(FULL_PROTOCOL), and scripts/run.sh measures with it.
 """
 
 import json
@@ -56,7 +59,12 @@ WORKLOADS = {
     "semanticUsers": "Batch of flat objects, semantic",
 }
 
-# What every benchmark of a full run records, and what the page then says of the run; render() checks each of them.
+# The options a full run gives JMH. This is their one definition: scripts/run.sh asks for it (--protocol), measures
+# with it and has scripts/redact.py record it in environment.md, and a run is accepted only if it records exactly
+# this. -opi 1, one operation for each call of a benchmark, is JMH's default; it is given all the same, because
+# jmh.json does not record it.
+FULL_PROTOCOL = "-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -opi 1 -prof gc"
+# What every benchmark of a full run records in jmh.json, and what the page then says of the run; each is checked.
 # The two batch sizes are JMH's own (-bs, -wbs), the calls it counts as one operation: with any other value than 1
 # an ops/s is not a number of calls. The size of a BulkBenchmark batch is a parameter of the workload, not this.
 FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s", "warmupBatchSize": 1,
@@ -71,26 +79,29 @@ def started(run):
     """When a run started, as scripts/redact.py wrote it to its environment.md: a UTC time to the second, in a form
     whose order as text is its order in time (2026-12-05T14:03:22Z)."""
     environment = run / "environment.md"
-    match = STARTED.search(environment.read_text(encoding="utf-8")) if environment.is_file() else None
-    if not match:
-        sys.exit(f"results/{run.name}/environment.md records no start time: every directory under results/ must be "
-                 "a run that scripts/run.sh wrote. Move anything else out of results/.")
-    return match.group(1)
+    found = STARTED.findall(environment.read_text(encoding="utf-8")) if environment.is_file() else []
+    if len(found) != 1:
+        sys.exit(f"results/{run.name}/environment.md records no start time, or more than one: every directory "
+                 "under results/ must be a run that scripts/run.sh wrote. Move anything else out of results/.")
+    return found[0]
 
 
-def one_call_per_operation(run):
-    """Refuses a run whose environment.md does not record JMH's -opi 1. The operations of one call (-opi) multiply
-    every ops/s and divide every B/op, and jmh.json does not record them: a result measured with -opi 10 differs
-    from one measured with -opi 1 in its scores alone. scripts/run.sh passes -opi 1 and records the protocol."""
+def measured_as_run(run):
+    """Refuses a run whose environment.md does not record, once and to the letter, the options a full run gives JMH.
+
+    jmh.json does not record everything that decides what a score means: the operations of one call (-opi) multiply
+    every ops/s and divide every B/op, and a result measured with -opi 10 differs from one measured with -opi 1 in
+    its scores alone. The options are not searched for what they might mean, since JMH reads them by rules of its
+    own (in "--opi=10 -e -opi 1" the operations are ten). They are compared whole with FULL_PROTOCOL, which is what
+    scripts/run.sh gives JMH and has scripts/redact.py record.
+    """
     environment = run / "environment.md"
-    match = RECORDED.search(environment.read_text(encoding="utf-8")) if environment.is_file() else None
-    options = match.group(1).split() if match else []
-    given = [options[index:index + 2] for index, option in enumerate(options) if option.startswith("-opi")]
-    if given != [["-opi", "1"]]:
-        recorded = f"it records `{match.group(1)}`" if match else "it records no protocol"
-        sys.exit(f"results/{run.name}/environment.md does not record a run measured with -opi 1 ({recorded}): only "
-                 "then is one call of a benchmark one operation of its ops/s and B/op, and jmh.json does not say. "
-                 "Measure again with scripts/run.sh.")
+    recorded = RECORDED.findall(environment.read_text(encoding="utf-8")) if environment.is_file() else []
+    if recorded != [FULL_PROTOCOL]:
+        found = " and ".join(f"`{protocol}`" for protocol in recorded) or "no protocol"
+        sys.exit(f"results/{run.name}/environment.md does not record the protocol of a full run, `{FULL_PROTOCOL}`, "
+                 f"and that alone (it records {found}): it is a smoke run, or a run measured another way. Measure "
+                 "again with scripts/run.sh.")
 
 
 def runs(results):
@@ -108,7 +119,7 @@ def checked(run):
                      f"a run that scripts/run.sh wrote, with {', '.join(RUN_FILES)}. Move anything else out of "
                      "results/.")
     started(run)
-    one_call_per_operation(run)
+    measured_as_run(run)
     return measured(run / "jmh.json")
 
 
@@ -234,7 +245,14 @@ def self_test():
         result.update(other)
         return result
 
-    full = "-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -opi 1 -prof gc"
+    full = FULL_PROTOCOL
+    # The options of FULL_PROTOCOL that jmh.json records are the ones FULL expects there.
+    options = dict(zip(full.split()[::2], full.split()[1::2]))
+    in_json = {"forks": int(options["-f"]), "warmupIterations": int(options["-wi"]), "threads": int(options["-t"]),
+               "measurementIterations": int(options["-i"]), "warmupTime": options["-w"].replace("s", " s"),
+               "measurementTime": options["-r"].replace("s", " s")}
+    if any(FULL[key] != value for key, value in in_json.items()) or options["-opi"] != "1":
+        sys.exit(f"report.py self-test failed: FULL_PROTOCOL ({full}) and FULL ({FULL}) name two protocols")
 
     def refused(root, name, entries, because, start="2026-12-05T10:00:00Z", protocol=full):
         write(root, name, entries, start, protocol)
@@ -305,11 +323,17 @@ def self_test():
                 "full protocol")
         # With -opi 10 a call is ten operations, and jmh.json is the same as with -opi 1 but for its scores: both
         # batch sizes are 1 here. Only the protocol that environment.md records tells the two apart.
-        refused(root, "ten-operations-a-call", [one], "-opi 1", protocol=full.replace("-opi 1", "-opi 10"))
-        refused(root, "operations-not-recorded", [one], "-opi 1", protocol=full.replace(" -opi 1", ""))
-        refused(root, "operations-set-twice", [one], "-opi 1", protocol=full + " -opi 10")
-        refused(root, "operations-with-equals", [one], "-opi 1", protocol=full.replace("-opi 1", "-opi=10"))
-        refused(root, "no-protocol", [one], "-opi 1", protocol=None)
+        refused(root, "ten-operations-a-call", [one], "does not record", protocol=full.replace("-opi 1", "-opi 10"))
+        refused(root, "operations-not-recorded", [one], "does not record", protocol=full.replace(" -opi 1", ""))
+        refused(root, "operations-set-twice", [one], "does not record", protocol=full + " -opi 10")
+        # JMH reads this one as ten operations a call, "-opi" as a benchmark to leave out and "1" as one to run.
+        refused(root, "operations-hidden", [one], "does not record",
+                protocol=full.replace("-opi 1", "--opi=10 -e -opi 1"))
+        refused(root, "one-more-option", [one], "does not record", protocol=full + " -bs 1")
+        refused(root, "other-order", [one], "does not record", protocol="-opi 1 " + full.replace(" -opi 1", ""))
+        refused(root, "quick-protocol", [one], "does not record", protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1")
+        refused(root, "two-protocols", [one], "does not record", protocol=f"{full}` |\n| Protocol | `{full}")
+        refused(root, "no-protocol", [one], "does not record", protocol=None)
         refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
                 "not a number of ops/s")
         refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
@@ -323,6 +347,8 @@ def self_test():
             sys.exit("report.py self-test failed: a benchmark that allocates nothing has no B/op of 0")
         refused(root, "unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
         refused(root, "no-start-time", [one], "records no start time", start=None)
+        refused(root, "two-start-times", [one], "records no start time, or more than one",
+                start="2026-12-05T10:00:00Z |\n| Started | 2026-12-06T10:00:00Z")
         for file in ("jmh.json", "jmh.txt", "environment.md"):
             write(root, "without-" + file, [one], "2026-12-05T10:00:00Z", without=[file])
             try:
@@ -357,7 +383,13 @@ def self_test():
         write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
         (root / ".kept").mkdir()
 
-    archive_refused("an older quick run", ("results/2026-12-01/", "full protocol"), older_quick_run)
+    def older_run_of_one_fork(root):
+        write(root, "2026-12-01", [quick], "2026-12-01T10:00:00Z")
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+
+    archive_refused("an older quick run", ("results/2026-12-01/", "protocol of a full run"), older_quick_run)
+    archive_refused("an older run of one fork that records the full protocol",
+                    ("results/2026-12-01/", "not measured with the full protocol"), older_run_of_one_fork)
     archive_refused("a newer run without jmh.json", ("results/2026-12-03/", "has no jmh.json"),
                     newer_run_without_result)
     archive_refused("an older run without a start time", ("results/2026-12-01/", "no start time"),
@@ -394,6 +426,9 @@ def main():
     arguments = sys.argv[1:]
     if arguments == ["--self-test"]:
         self_test()
+        return
+    if arguments == ["--protocol"]:
+        print(FULL_PROTOCOL)
         return
     if arguments not in ([], ["--check"]):
         sys.exit(__doc__)
