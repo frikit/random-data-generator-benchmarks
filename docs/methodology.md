@@ -114,8 +114,12 @@ library versions; each run's `environment.md` records them, as far as the machin
 mode, and on macOS the CPU model and the memory size, are read from the OS and are `not recorded` where it has none
 to give. It also records the heap and the collector of the forks, which get no heap option, so the JVM sizes the
 heap from the machine's memory and a score can depend on it through the collector; and the commit of this
-repository that was measured, with a note when the tree had uncommitted changes. A result is not a regression
-budget for another machine.
+repository that was measured, with a note when the tree had uncommitted changes. The heap is what the forks' JVM
+answers when it is started once more with their heap and collector options. Where that answer could differ from
+what the forks had, the heap is `not recorded`, with the reason: `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or
+`_JAVA_OPTIONS` was set for the run (a JVM reads those before or after its command line, and `jmh.json` does not
+say), the forks had two options for one thing, or an option that `scripts/redact.py` does not know. Measure
+without those variables. A result is not a regression budget for another machine.
 
 ## Reading the results
 

@@ -14,6 +14,9 @@ must share to be compared: the protocol, the JDK, the heap and collector of the 
 and mode, the commit of this repository and of core, and the library versions. What the machine does not tell is
 written as "not recorded", never guessed. The heap is asked of the forks' JVM in one more start of it, which gets
 the heap and collector options of the forks and no other, so that it writes no file of its own and none of theirs.
+Where that start could answer something else than the forks had, it is not made and the heap is "not recorded",
+with the reason: JAVA_TOOL_OPTIONS, JDK_JAVA_OPTIONS or _JAVA_OPTIONS set for the run, two options for one thing
+among those of the forks, or an option not known here.
 
 scripts/run.sh calls it on each run before moving the files into results/; scripts/check.sh runs --self-test.
 """
@@ -84,33 +87,60 @@ def heap(flags, arguments=()):
     return f"{initial:,} MiB initial, {maximum:,} MiB maximum, {collector} ({chosen})"
 
 
-# The options of the forks that the heap probe gives the JVM again: those that size the heap or choose the collector.
-SIZES_HEAP = re.compile(r"-Xm[sx]\w+|-XX:(Initial|Max|Min)HeapSize=\w+|-XX:MaxRAM=\w+"
-                        r"|-XX:(Initial|Max|Min)RAM(Percentage|Fraction)=[\w.]+|-XX:[+-]Use\w+GC")
+# The options of the forks that the heap probe gives the JVM again, those that size the heap or choose the collector,
+# each under the JVM flag it sets. -Xms is under two: it sets the initial and the smallest size of the heap.
+SIZES_HEAP = (
+    ("InitialHeapSize", re.compile(r"-Xms\w+|-XX:InitialHeapSize=\w+")),
+    ("MinHeapSize", re.compile(r"-Xms\w+|-XX:MinHeapSize=\w+")),
+    ("MaxHeapSize", re.compile(r"-Xmx\w+|-XX:MaxHeapSize=\w+")),
+    ("MaxRAM", re.compile(r"-XX:MaxRAM=\w+")),
+    ("InitialRAMPercentage", re.compile(r"-XX:InitialRAM(Percentage|Fraction)=[\w.]+")),
+    ("MinRAMPercentage", re.compile(r"-XX:MinRAM(Percentage|Fraction)=[\w.]+")),
+    ("MaxRAMPercentage", re.compile(r"-XX:MaxRAM(Percentage|Fraction)=[\w.]+")),
+    ("the collector", re.compile(r"-XX:[+-]Use\w+GC")),
+)
 # -X options that leave the heap and the collector as they are. The probe leaves them out: most of them write a file.
 LEAVES_HEAP = re.compile(r"-Xlog(:.*)?|-Xloggc:.*|-XX:[+-]HeapDumpOnOutOfMemoryError|-XX:HeapDumpPath=.*"
                          r"|-XX:ErrorFile=.*|-Xss\w+")
-# Where a JVM takes more options from. The forks recorded the options they took from there among their arguments.
+# Where a JVM takes more options from: the first two before its command line, the last after it.
 OPTION_VARIABLES = ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")
 
 
-def fork_heap(entries):
-    """What the forks' JVM reports for the heap and collector options JMH recorded; asked before those are redacted.
+def fork_heap(entries, environment=None):
+    """What the forks' JVM reports for the heap and collector options JMH recorded, or "not recorded" with the reason
+    when that could differ from what the forks had; asked before the options are redacted.
 
     The JVM is started once more, to print its flags, and that start must leave alone what the forks wrote: it gets
     the heap and collector options of the forks and no other, since an option such as -Xlog:gc:file= would empty the
-    log of the measurement, and it does not read the environment variables that give a JVM more options. When the
-    forks had an -X option whose effect on the heap is not known here, nothing is asked and nothing guessed.
+    log of the measurement, and it does not read the environment variables that give a JVM more options.
+
+    The answer is that of the forks only if those options, in any order, are all that sized their heap. So nothing
+    is asked and nothing guessed when the forks had an -X option whose effect on the heap is not known here; when
+    one of those environment variables is set, as it then was for the forks, which read it before or after their
+    command line whatever JMH recorded; or when two recorded options set one thing. The last one a JVM reads wins,
+    and two for one thing is what an option from the environment leaves in jmh.json (JMH passes the options of its
+    own JVM on to the forks), where it does not say that the forks read that option once more, nor where. The
+    environment is that of this script, which scripts/run.sh starts in the environment of the measurement.
     """
     jvms = {(entry.get("jvm"), tuple(entry.get("jvmArgs") or ())) for entry in entries}
     if len(jvms) != 1 or not next(iter(jvms))[0]:
         return NOT_RECORDED
     jvm, arguments = next(iter(jvms))
-    sizing = [argument for argument in arguments if SIZES_HEAP.fullmatch(argument)]
+    environment = dict(os.environ if environment is None else environment)
+    sizing = [argument for argument in arguments if any(sets.fullmatch(argument) for _, sets in SIZES_HEAP)]
     if any(argument.startswith("-X") and argument not in sizing and not LEAVES_HEAP.fullmatch(argument)
            for argument in arguments):
         return NOT_RECORDED + " (the forks had a JVM option whose effect on the heap is not known to scripts/redact.py)"
-    environment = {name: value for name, value in os.environ.items() if name not in OPTION_VARIABLES}
+    given = [name for name in OPTION_VARIABLES if environment.get(name, "").strip()]
+    if given:
+        return (f"{NOT_RECORDED} ({' and '.join(given)} set when the run was measured: the forks took JVM options "
+                "from there as well, before or after the recorded ones)")
+    for flag, sets in SIZES_HEAP:
+        if len([argument for argument in sizing if sets.fullmatch(argument)]) > 1:
+            return (f"{NOT_RECORDED} (the forks had more than one JVM option for {flag}: the last one a JVM reads "
+                    "wins, and jmh.json does not say for certain which that was)")
+    for name in OPTION_VARIABLES:
+        environment.pop(name, None)
     return heap(output_of([jvm, *sizing, "-XX:+PrintFlagsFinal", "-version"], environment), sizing)
 
 
@@ -220,13 +250,20 @@ echo "     bool UseG1GC              = true            {product} {ergonomic}"
 """
 
 
+def without_options(environment):
+    """An environment without the variables a JVM takes options from: the self-test must not depend on its shell."""
+    return {name: value for name, value in environment.items() if name not in OPTION_VARIABLES}
+
+
 def self_test_heap_probe():
-    """Asking for the heap of the forks leaves alone what the forks wrote: an existing GC log survives, whether the
-    forks were given it as an argument or through the environment, and only heap and collector options are asked
-    again. Checked on a stand-in for a JVM, and on the JDK of JAVA_HOME where there is one."""
+    """Asking for the heap of the forks leaves alone what the forks wrote: an existing GC log survives, and only heap
+    and collector options are asked again. Where the answer could differ from what the forks had (an option in the
+    environment, two options for one thing, an option not known here), no JVM is started and the heap is "not
+    recorded", with the reason. Checked on a stand-in for a JVM, and on the JDK of JAVA_HOME where there is one."""
     def failed(message):
         sys.exit("redact.py self-test failed: the heap probe " + message)
 
+    plain = without_options(os.environ)
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
         stand_in = root / "java"
@@ -238,39 +275,71 @@ def self_test_heap_probe():
         jvms = [str(stand_in)]
         if os.environ.get("JAVA_HOME") and (pathlib.Path(os.environ["JAVA_HOME"]) / "bin" / "java").is_file():
             jvms.append(str(pathlib.Path(os.environ["JAVA_HOME"]) / "bin" / "java"))
-        for jvm in jvms:
-            for variable in (None, "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS"):
+
+        def not_asked(case, arguments, reason, environment=plain):
+            """Forks with these arguments, measured in this environment, have a heap that is not recorded, for this
+            reason, and no JVM was started to find that out: the stand-in was not, and the log is as it was."""
+            for jvm in jvms:
+                asked.unlink(missing_ok=True)
                 log.write_text("written by a measured fork\n", encoding="utf-8")
-                before = os.environ.get(variable) if variable else None
-                if variable:
-                    os.environ[variable] = logging
-                try:
-                    # A JVM records the options of its environment among its arguments.
-                    found = fork_heap([{"jvm": jvm, "jvmArgs": ["-Dfile.encoding=UTF-8", logging]}])
-                finally:
-                    if variable and before is None:
-                        del os.environ[variable]
-                    elif variable:
-                        os.environ[variable] = before
-                given = f"with the log option as an argument{' and in ' + variable if variable else ''}"
-                if log.read_text(encoding="utf-8") != "written by a measured fork\n":
-                    failed(f"overwrote the GC log of the forks, {given}")
-                if not re.fullmatch(r"[\d,]+ MiB initial, [\d,]+ MiB maximum, .+ \(the JVM's choice .+\)", found):
-                    failed(f"gave '{found}', {given}")
+                found = fork_heap([{"jvm": jvm, "jvmArgs": arguments}], environment)
+                if not (found.startswith(NOT_RECORDED + " (") and reason in found):
+                    failed(f"gave '{found}' for {case}")
+                if asked.exists() or log.read_text(encoding="utf-8") != "written by a measured fork\n":
+                    failed(f"started a JVM for {case}")
+
+        for jvm in jvms:
+            log.write_text("written by a measured fork\n", encoding="utf-8")
+            found = fork_heap([{"jvm": jvm, "jvmArgs": ["-Dfile.encoding=UTF-8", logging]}], plain)
+            if log.read_text(encoding="utf-8") != "written by a measured fork\n":
+                failed("overwrote the GC log of the forks")
+            if not re.fullmatch(r"[\d,]+ MiB initial, [\d,]+ MiB maximum, .+ \(the JVM's choice .+\)", found):
+                failed(f"gave '{found}' for forks with a GC log")
+            # A variable that is set to nothing gives a JVM no option.
+            found = fork_heap([{"jvm": jvm, "jvmArgs": []}], dict(plain, JAVA_TOOL_OPTIONS="", _JAVA_OPTIONS=" "))
+            if not re.fullmatch(r"[\d,]+ MiB initial, [\d,]+ MiB maximum, .+ \(the JVM's choice .+\)", found):
+                failed(f"gave '{found}' for forks measured with empty option variables")
         # Heap and collector options are asked again, in their order; the others are not.
         found = fork_heap([{"jvm": str(stand_in), "jvmArgs": [
             "-Xms1g", "-Dfile.encoding=UTF-8", "-XX:MaxRAMPercentage=50", "-XX:+HeapDumpOnOutOfMemoryError",
-            f"-XX:HeapDumpPath={root}", "-Xss2m", "-XX:+UseParallelGC", "--add-modules=ALL-DEFAULT"]}])
+            f"-XX:HeapDumpPath={root}", "-Xss2m", "-XX:+UseParallelGC", "--add-modules=ALL-DEFAULT"]}], plain)
         if asked.read_text(encoding="utf-8").split() != [
                 "-Xms1g", "-XX:MaxRAMPercentage=50", "-XX:+UseParallelGC", "-XX:+PrintFlagsFinal", "-version"]:
             failed(f"asked the JVM with: {asked.read_text(encoding='utf-8')}")
         if not found.endswith("(set by a JVM argument)"):
             failed(f"gave '{found}' for forks with heap options")
-        # An option that may change the heap in a way this script does not know: nothing is asked, nothing guessed.
-        asked.unlink()
-        found = fork_heap([{"jvm": str(stand_in), "jvmArgs": ["-XX:ActiveProcessorCount=1"]}])
-        if asked.exists() or not found.startswith(NOT_RECORDED):
-            failed(f"gave '{found}' for forks with an option it does not know")
+
+        # An option that may change the heap in a way this script does not know.
+        not_asked("forks with an option it does not know", ["-XX:ActiveProcessorCount=1"], "not known")
+        # An option in the environment of the run: the forks read it before their command line, or after it
+        # (_JAVA_OPTIONS, which then wins), and jmh.json records neither. Whatever the variable holds and whatever
+        # was recorded: here a maximum that the forks did not get, and a GC log.
+        for variable in OPTION_VARIABLES:
+            for value in ("-Xmx96m", logging):
+                for arguments in (["-Xmx256m"], ["-Xmx96m", "-Xmx256m"], [], [logging]):
+                    not_asked(f"forks {arguments} measured with {variable}={value}", arguments,
+                              f"{variable} set when the run was measured", dict(plain, **{variable: value}))
+        not_asked("forks measured with two option variables", [], "JAVA_TOOL_OPTIONS and _JAVA_OPTIONS set",
+                  dict(plain, JAVA_TOOL_OPTIONS="-Xmx1g", _JAVA_OPTIONS="-Xmx2g"))
+        # Two options for one thing, by what they set and not by how they are written.
+        for flag, arguments in (
+                ("MaxHeapSize", ["-Xmx96m", "-Xmx256m"]),
+                ("MaxHeapSize", ["-Xmx256m", "-Xmx256m"]),
+                ("MaxHeapSize", ["-Xmx256m", "-Dfile.encoding=UTF-8", "-XX:MaxHeapSize=96m"]),
+                ("InitialHeapSize", ["-Xms64m", "-XX:InitialHeapSize=128m"]),
+                ("MinHeapSize", ["-XX:MinHeapSize=64m", "-Xms128m"]),
+                ("MaxRAM", ["-XX:MaxRAM=4g", "-XX:MaxRAM=8g"]),
+                ("MaxRAMPercentage", ["-XX:MaxRAMPercentage=50", "-XX:MaxRAMFraction=4"]),
+                ("InitialRAMPercentage", ["-XX:InitialRAMPercentage=5", "-XX:InitialRAMPercentage=10"]),
+                ("MinRAMPercentage", ["-XX:MinRAMPercentage=50", "-XX:MinRAMFraction=2"]),
+                ("the collector", ["-XX:+UseParallelGC", "-XX:+UseSerialGC"]),
+                ("the collector", ["-XX:+UseParallelGC", "-XX:-UseG1GC"])):
+            not_asked(f"forks with {arguments}", arguments, f"more than one JVM option for {flag}")
+        # One option for each thing is no conflict: a size of its own for the start and for the maximum.
+        asked.unlink(missing_ok=True)
+        found = fork_heap([{"jvm": str(stand_in), "jvmArgs": ["-Xms64m", "-Xmx256m", "-XX:MaxRAM=8g"]}], plain)
+        if not asked.exists() or not found.endswith("(set by a JVM argument)"):
+            failed(f"gave '{found}' for forks with one option for each of three things")
 
 
 def self_test():
@@ -310,8 +379,8 @@ def self_test():
          "Battery Power, low power mode on"),
         (power_of_mac("Now drawing from 'AC Power'\n", " sleep 0\n"), "AC Power, power mode not recorded"),
         (power_of_mac("", ""), NOT_RECORDED),
-        (fork_heap([{"jvm": "/no/such/java", "jvmArgs": []}]), NOT_RECORDED),
-        (fork_heap([{"jvm": "/a/java"}, {"jvm": "/b/java"}]), NOT_RECORDED),
+        (fork_heap([{"jvm": "/no/such/java", "jvmArgs": []}], without_options(os.environ)), NOT_RECORDED),
+        (fork_heap([{"jvm": "/a/java"}, {"jvm": "/b/java"}], without_options(os.environ)), NOT_RECORDED),
         (machine_of_mac("Apple M3 Pro", "38654705664", 12), ("Apple M3 Pro, 12 logical cores", "36 GiB")),
         # sysctl prints nothing where it is missing, fails or may not be asked: the other fields stay.
         (machine_of_mac("Apple M3 Pro", "", 12), ("Apple M3 Pro, 12 logical cores", NOT_RECORDED)),
