@@ -66,6 +66,14 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   commons-lang3 3.5, 3.11 and 3.12.0 to 3.14.0; classgraph 4.8.164 and 4.8.184 to 4.8.194; objenesis 3.0.1 and 3.5
   to 3.6; slf4j-api 2.0.11 and 2.0.18 to 2.0.20; jakarta.validation-api 3.0.1 to 3.0.2; jspecify 1.0.0 to 1.0.1.
   JavaFaker's own snakeyaml, an Android build of 1.23, is replaced by snakeyaml 2.7 in `build.gradle.kts`.
+- **Each library's own data.** JavaFaker and DataFaker keep their locale files at the same paths (`en/name.yml`,
+  `en/address.yml` and 191 more), and each reads them through the class loader of its own classes, so on one class
+  path the library whose jar comes second would be measured on the other's files, whatever the order. Each of the
+  two is therefore loaded a second time, by a class loader of its own that answers a resource lookup from that
+  library's jar first (`IsolatedLibrary`), and the benchmarks call it through an interface (`Fakers`): one
+  interface call per benchmark call, with the whole workload behind it (`JavaFakerCalls`, `DataFakerCalls`).
+  `FakerResourcesTest` checks that every benchmark method of the two returns, seed for seed, what it returns with
+  the other library's jar taken off the class path. No other two libraries here read a path that both have.
 
 ## The protocol
 

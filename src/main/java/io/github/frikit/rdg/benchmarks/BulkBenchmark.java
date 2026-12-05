@@ -86,7 +86,7 @@ public class BulkBenchmark {
     public List<User> semanticUsers_dataFaker(Libraries.DataFaker state, Batch batch) {
         List<User> users = new ArrayList<>(batch.size);
         for (int i = 0; i < batch.size; i++) {
-            users.add(state.user());
+            users.add(state.faker.user());
         }
         return users;
     }

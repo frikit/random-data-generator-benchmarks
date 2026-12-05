@@ -16,7 +16,6 @@ import io.github.frikit.rdg.generator.object.ObjectGenerator;
 import io.github.krandom.KRandom;
 import io.github.krandom.KRandomParameters;
 import java.util.Locale;
-import java.util.Random;
 import org.instancio.Instancio;
 import org.instancio.Model;
 import org.instancio.settings.Keys;
@@ -124,21 +123,13 @@ public final class Libraries {
                 new Fixture(Configuration.configure().collectionSizeRange(Fixtures.LIST_SIZE, Fixtures.LIST_SIZE));
     }
 
-    /** DataFaker fills a user by hand, field by field: a semantic workload. */
+    /**
+     * DataFaker fills a user by hand, field by field: a semantic workload ({@link DataFakerCalls#user()}). Its
+     * {@code Faker}, seeded with 7, is loaded so that it reads its own locale files ({@link Fakers}).
+     */
     @State(Scope.Thread)
     public static class DataFaker {
-        final net.datafaker.Faker faker = new net.datafaker.Faker(Locale.US, new Random(7L));
-
-        User user() {
-            User user = new User();
-            user.setFirstName(faker.name().firstName());
-            user.setLastName(faker.name().lastName());
-            user.setEmail(faker.internet().emailAddress());
-            user.setAge(faker.number().numberBetween(18, 90));
-            user.setCity(faker.address().city());
-            user.setCountry(faker.address().country());
-            return user;
-        }
+        final Fakers.Users faker = Fakers.dataFakerUsers();
     }
 
     /** jfairy builds a whole person per call; the user takes six of its values: a semantic workload. */

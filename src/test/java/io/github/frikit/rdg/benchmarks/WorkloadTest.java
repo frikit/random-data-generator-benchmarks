@@ -67,7 +67,7 @@ class WorkloadTest {
 
     private static final List<Class<?>> BENCHMARKS =
             List.of(ValueBenchmark.class, ObjectBenchmark.class, BulkBenchmark.class);
-    private static final int CALLS = 5;
+    static final int CALLS = 5;
     /** The iterations of one fork of a full run: three of warm-up and five measured (scripts/run.sh). */
     private static final int FORK_ITERATIONS = 8;
     /**
@@ -121,14 +121,14 @@ class WorkloadTest {
         assertEquals(listed, checked, "a benchmark class is missing from WorkloadTest.BENCHMARKS");
     }
 
-    private static Stream<Method> benchmarkMethods() {
+    static Stream<Method> benchmarkMethods() {
         return BENCHMARKS.stream()
                 .flatMap(type -> Arrays.stream(type.getDeclaredMethods()))
                 .filter(method -> method.isAnnotationPresent(Benchmark.class))
                 .sorted((left, right) -> name(left).compareTo(name(right)));
     }
 
-    private static String name(Method method) {
+    static String name(Method method) {
         return method.getDeclaringClass().getSimpleName() + "." + method.getName();
     }
 
@@ -136,7 +136,7 @@ class WorkloadTest {
      * The values JMH runs a method with: those of the {@link Param} field of its states, or one {@code null} when no
      * state has such a field.
      */
-    private static List<String> parameterValues(Method method) {
+    static List<String> parameterValues(Method method) {
         List<String> values = new ArrayList<>();
         for (Class<?> state : method.getParameterTypes()) {
             for (Field field : state.getDeclaredFields()) {
@@ -224,7 +224,7 @@ class WorkloadTest {
      * {@link Param}, then its {@link Setup} methods of {@link Level#Trial}. Those of {@link Level#Iteration} are the
      * caller's to run, before each iteration.
      */
-    private static Object state(Class<?> type, String parameterValue) throws Exception {
+    static Object state(Class<?> type, String parameterValue) throws Exception {
         Object state = type.getDeclaredConstructor().newInstance();
         for (Field field : type.getDeclaredFields()) {
             if (field.isAnnotationPresent(Param.class)) {
@@ -236,7 +236,7 @@ class WorkloadTest {
     }
 
     /** Runs a state's {@link Setup} methods of one level; no state here prepares anything for each invocation. */
-    private static void setUp(Object state, Level level) throws Exception {
+    static void setUp(Object state, Level level) throws Exception {
         for (Method method : state.getClass().getDeclaredMethods()) {
             Setup setup = method.getAnnotation(Setup.class);
             if (setup != null) {
@@ -319,7 +319,7 @@ class WorkloadTest {
     }
 
     /** The values of a result, so that two results with the same values compare equal. */
-    private static String fingerprint(Object value) throws Exception {
+    static String fingerprint(Object value) throws Exception {
         if (value == null || value instanceof String || value instanceof BigDecimal || value instanceof Number) {
             return String.valueOf(value);
         }

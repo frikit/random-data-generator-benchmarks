@@ -99,7 +99,7 @@ public class ObjectBenchmark {
 
     @Benchmark
     public User semanticUser_dataFaker(Libraries.DataFaker state) {
-        return state.user();
+        return state.faker.user();
     }
 
     @Benchmark

@@ -70,12 +70,13 @@ Needs JDK 21 or later and an otherwise idle machine on mains power.
 scripts/run.sh --quick       # a smoke run of about 3 minutes; writes build/quick/, never results/
 scripts/run.sh               # the full run (about 25 minutes); writes results/<YYYY-MM-DD>/
 python3 -I scripts/report.py # RESULTS.md from the newest full run
-scripts/check.sh             # the gate: formatting, compilation, WorkloadTest, the committed results
+scripts/check.sh             # the gate: formatting, compilation, the tests, the committed results
 git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && git push
 ```
 
-Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs `WorkloadTest`,
-which checks that every benchmark returns complete results, so no library is fast because it does less. JMH writes
+Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs the tests:
+`WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
+less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
 repository's paths and the locale arguments there, and only a finished full run is moved into `results/`.
 
@@ -83,8 +84,9 @@ repository's paths and the locale arguments there, and only a finished full run 
 
 | Path | What it is |
 |:---|:---|
-| `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries` and the `Fixtures` |
+| `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries`, the `Fixtures`, and `Fakers`, which loads JavaFaker and DataFaker apart from each other |
 | `src/test/java/.../benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
+| `src/test/java/.../benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh`, `redact.py`, `report.py`, `check.sh`, `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the docs check) |
 | `results/<YYYY-MM-DD>/` | Raw JMH output (`jmh.json`, `jmh.txt`) and `environment.md` of each full run |
 | `docs/` | [methodology.md](docs/methodology.md), [adding-a-library.md](docs/adding-a-library.md) |

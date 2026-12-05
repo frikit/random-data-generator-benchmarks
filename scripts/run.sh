@@ -11,9 +11,10 @@
 #                                             run still ends in results/<date>/, and RESULTS.md says how many
 #                                             benchmarks it has)
 #
-# Before measuring, it installs the pinned core (scripts/install_core.sh) and runs WorkloadTest, so that no library
-# is measured on results that are incomplete. JMH writes under build/; scripts/redact.py removes machine details
-# there, and only a finished full run is moved into results/. Keep the machine otherwise idle and on mains power.
+# Before measuring, it installs the pinned core (scripts/install_core.sh) and runs the tests, so that no library is
+# measured on results that are incomplete or on another library's data. JMH writes under build/; scripts/redact.py
+# removes machine details there, and only a finished full run is moved into results/. Keep the machine otherwise
+# idle and on mains power.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

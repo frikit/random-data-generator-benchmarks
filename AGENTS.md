@@ -16,8 +16,8 @@ compared with the numbers beside it.
    are the only places that talk to agents; `llms.txt` is an index of the docs and says nothing else.
 2. **Conventional Commits**, one logical change per commit, factual messages with no trailers (`feat:`, `fix:`,
    `perf: results of <date>`, `build(deps):`, `docs:`). Never change the git identity (`git config user.*`).
-3. **Run `scripts/check.sh` before every commit.** It checks formatting, compiles, runs `WorkloadTest` under strict
-   dependency verification, and checks the committed results.
+3. **Run `scripts/check.sh` before every commit.** It checks formatting, compiles, runs the tests (`WorkloadTest`,
+   `FakerResourcesTest`) under strict dependency verification, and checks the committed results.
 4. **Never write or edit a number by hand.** `results/` holds only what `scripts/run.sh` wrote, and `RESULTS.md` only
    what `scripts/report.py` made from it. Never commit a `--quick` run, and never measure on a busy machine and
    publish it.
@@ -73,7 +73,9 @@ compared with the numbers beside it.
 | `src/main/java/io/github/frikit/rdg/benchmarks/ValueBenchmark.java` | One value per call: first name, email, street address, full name, phone |
 | `src/main/java/io/github/frikit/rdg/benchmarks/ObjectBenchmark.java` | One object per call: flat and nested structural, flat semantic |
 | `src/main/java/io/github/frikit/rdg/benchmarks/BulkBenchmark.java` | Batches of 100 and 1000 |
+| `src/main/java/io/github/frikit/rdg/benchmarks/Fakers.java` | JavaFaker and DataFaker behind an interface, each in an `IsolatedLibrary` of its own so that it reads its own locale files; `JavaFakerCalls` and `DataFakerCalls` hold their workloads |
 | `src/test/java/io/github/frikit/rdg/benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
+| `src/test/java/io/github/frikit/rdg/benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
 | `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
@@ -87,7 +89,7 @@ workload also needs its display name in `report.py`.
 ```bash
 export JAVA_HOME=/path/to/jdk-21
 scripts/check.sh                          # the gate; required before every commit
-./gradlew test                            # WorkloadTest only
+./gradlew test                            # the tests only
 scripts/run.sh --quick                    # smoke run, writes build/quick/
 scripts/run.sh --include 'ObjectBenchmark.*'   # part of a run
 scripts/update_verification_metadata.sh   # after a version change
