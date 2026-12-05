@@ -95,11 +95,19 @@ than 1 (`-bs`, `-wbs`: JMH would count that many calls as one operation), a run 
 record, to the letter, the JMH options of a full run (with another `-opi` JMH would count one call as that many
 operations, and its `jmh.json` does not say so; the options have one definition, in `scripts/report.py`, and
 `scripts/run.sh` measures with it), a mode other than throughput, a unit other than ops/s, or a benchmark without
-a B/op figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). It checks every directory under
-`results/` that way, a hidden one too, before it writes the page and when `scripts/check.sh` compares the page,
-and each must hold the three files of a run: an older quick run, or a newer directory without its `jmh.json`,
-fails the gate. The newest run is the one whose `environment.md` records the latest start time, compared to the
-second, whatever its directory is called; the results page gives that time to the minute.
+a B/op figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). It checks every run under
+`results/` that way, not only the newest, before it writes the page and when `scripts/check.sh` compares the
+page: an older quick run fails the gate. The newest run is the one whose `environment.md` records the latest start
+time, compared to the second; the results page gives that time to the minute.
+
+`results/` holds runs and nothing else. A run is a directory directly under `results/` with the name
+`scripts/run.sh` gave it, the day it measured as `YYYY-MM-DD` (`2026-12-05`, say), and it holds `jmh.json`,
+`jmh.txt` and `environment.md`, each a file with something in it, and no fourth entry. Beside the runs there is
+only the empty `.gitkeep`. `scripts/report.py` refuses the whole archive for anything else, whatever it holds: a
+directory under another name (a renamed run, a hidden one), a file, a link, a `.DS_Store`. So nothing under
+`results/` goes unchecked, and the links of the results page are made of a day and three fixed file names. One
+consequence: `results/` has room for one run of a day; `scripts/run.sh` stops when today's directory exists, and
+the earlier run must be removed or moved out of `results/` first.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and

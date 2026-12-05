@@ -3,8 +3,8 @@
 # FakerResourcesTest) under strict dependency verification, checks the names the docs give, takes one benchmark
 # through the steps of a run (the jmh task, then scripts/redact.py), and checks the committed results: no file under
 # results/, however deep or hidden, names a machine path, the user or the host (a scan that it first tries on
-# made-up runs), every directory under results/ is a full run, and RESULTS.md is what the newest of them gives. It
-# measures nothing; scripts/run.sh does.
+# made-up runs), results/ holds full runs under the names scripts/run.sh gave them and nothing else, and RESULTS.md
+# is what the newest of them gives. It measures nothing; scripts/run.sh does.
 #
 # Usage: scripts/check.sh
 set -euo pipefail
@@ -151,8 +151,9 @@ no_machine_detail "the output of a run" "$smoke"
 if [[ -d results ]]; then
   no_machine_detail "results/" results
 fi
-# Every directory under results/ is a full run with its three files, and RESULTS.md is what the newest gives.
-# scripts/report.py lists the runs, here as when it writes the page, and says so when there is none yet.
-python3 -I scripts/report.py --check || fail "a directory under results/ is not a full run, or RESULTS.md is stale"
+# results/ holds full runs and nothing else but its empty .gitkeep: each a directory named for its day, with its
+# three files alone. RESULTS.md is what the newest gives. scripts/report.py lists the runs, here as when it writes
+# the page, refuses whatever else it finds there, and says so when there is no run yet.
+python3 -I scripts/report.py --check || fail "results/ holds something that is not a full run, or RESULTS.md is stale"
 
 echo "All checks passed."

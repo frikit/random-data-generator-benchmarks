@@ -1,16 +1,18 @@
 """Turn the newest full run under results/ into RESULTS.md: one table per workload, a row per library.
 
 Usage: python3 -I scripts/report.py              write RESULTS.md from the newest run under results/
-       python3 -I scripts/report.py --check      fail if a directory under results/ is not a full run, or if
-                                                 RESULTS.md is not what the newest run gives; with no run under
-                                                 results/ there is nothing to check
+       python3 -I scripts/report.py --check      fail if results/ holds anything but full runs, or if RESULTS.md
+                                                 is not what the newest run gives; with no run under results/
+                                                 there is nothing to check
        python3 -I scripts/report.py --protocol   print the JMH options of a full run, for scripts/run.sh
        python3 -I scripts/report.py --self-test  check this script on made-up results in a temporary directory
 
-Every directory directly under results/ is a run, a hidden one too, and every one of them is checked before the
-page is written or compared, not only the newest: it has jmh.json, jmh.txt and environment.md, and it was measured
-as below. The newest run is the one whose environment.md records the latest start time, to the second, whatever
-its directory is called.
+results/ holds one directory for each full run, under the name scripts/run.sh gave it, the day it measured as
+YYYY-MM-DD, and beside the runs only the empty .gitkeep. Anything else there is refused, whatever it holds: a
+directory under another name (a renamed run, a hidden one), a file, a link. Every run is checked before the page is
+written or compared, not only the newest: it holds jmh.json, jmh.txt and environment.md and nothing else, and it
+was measured as below. The newest run is the one whose environment.md records the latest start time, to the
+second.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
@@ -21,6 +23,7 @@ jmh.json does not record the operations of one call (JMH's -opi). Those options 
 (FULL_PROTOCOL), and scripts/run.sh measures with it.
 """
 
+import datetime
 import json
 import math
 import pathlib
@@ -73,6 +76,8 @@ PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one th
 STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \|$", re.MULTILINE)
 RECORDED = re.compile(r"^\| Protocol \| `([^`]*)` \|$", re.MULTILINE)
 RUN_FILES = ("jmh.json", "jmh.txt", "environment.md")
+# The name of a run's directory, before it is read as a day: ASCII digits only, which \d would not say.
+RUN_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def started(run):
@@ -104,20 +109,56 @@ def measured_as_run(run):
                  "again with scripts/run.sh.")
 
 
+def is_day(name):
+    """Whether a name is the one that scripts/run.sh gives the directory of a full run: the day it measured, as
+    `date +%F` prints it (2026-12-05)."""
+    if not RUN_NAME.fullmatch(name):
+        return False
+    try:
+        datetime.date.fromisoformat(name)
+    except ValueError:
+        return False
+    return True
+
+
 def runs(results):
-    """The runs of an archive: every directory directly under results/, a hidden one like any other. This is the one
-    list of them, for writing RESULTS.md and for the gate (scripts/check.sh calls --check), and each is checked."""
-    return sorted(path for path in results.iterdir() if path.is_dir()) if results.is_dir() else []
+    """The runs of an archive, which is refused unless it holds runs and nothing else.
+
+    A run is a directory directly under results/ whose name is its day, as scripts/run.sh names it (is_day). Beside
+    the runs there is the empty .gitkeep that keeps results/ in git, and nothing more: a directory under another
+    name, a hidden one, a file, a link are all refused, whatever they hold, so nothing under results/ goes
+    unchecked, and a name that reaches a link of RESULTS.md has ten characters that are digits and hyphens. This is
+    the one list of runs, for writing RESULTS.md and for the gate (scripts/check.sh calls --check).
+    """
+    if results.is_symlink() or (results.exists() and not results.is_dir()):
+        sys.exit("results/ is not a directory.")
+    if not results.exists():
+        return []
+    archive = []
+    for path in sorted(results.iterdir()):
+        plain = not path.is_symlink()
+        if path.name == ".gitkeep" and plain and path.is_file() and not path.stat().st_size:
+            continue
+        if not (is_day(path.name) and plain and path.is_dir()):
+            sys.exit(f"results/ holds {path.name!r}, which is not a run: results/ holds one directory for each full "
+                     "run, with the name scripts/run.sh gave it, the day as YYYY-MM-DD (2026-12-05), and beside "
+                     "them only the empty .gitkeep. Move it out of results/; never rename a run.")
+        archive.append(path)
+    return archive
 
 
 def checked(run):
-    """The benchmarks of a run that has the three files scripts/run.sh leaves and was measured with the full
-    protocol; any other directory is refused."""
+    """The benchmarks of a run that holds the three files scripts/run.sh leaves, and nothing else, and was measured
+    with the full protocol; any other directory is refused."""
+    expected = f"a run holds {', '.join(RUN_FILES)}, as scripts/run.sh wrote them, and nothing else"
+    for path in sorted(run.iterdir()):
+        if path.name not in RUN_FILES:
+            sys.exit(f"results/{run.name}/ holds {path.name!r}: {expected}. Move it out of results/.")
     for file in RUN_FILES:
-        if not (run / file).is_file() or not (run / file).stat().st_size:
-            sys.exit(f"results/{run.name}/ has no {file}, or an empty one: every directory under results/ must be "
-                     f"a run that scripts/run.sh wrote, with {', '.join(RUN_FILES)}. Move anything else out of "
-                     "results/.")
+        path = run / file
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            sys.exit(f"results/{run.name}/ has no {file}, or an empty one, or a link in its place: {expected}. "
+                     "Measure again with scripts/run.sh, or move the directory out of results/.")
     started(run)
     measured_as_run(run)
     return measured(run / "jmh.json")
@@ -254,16 +295,6 @@ def self_test():
     if any(FULL[key] != value for key, value in in_json.items()) or options["-opi"] != "1":
         sys.exit(f"report.py self-test failed: FULL_PROTOCOL ({full}) and FULL ({FULL}) name two protocols")
 
-    def refused(root, name, entries, because, start="2026-12-05T10:00:00Z", protocol=full):
-        write(root, name, entries, start, protocol)
-        try:
-            render(root / name / "jmh.json")
-        except SystemExit as refusal:
-            if because not in str(refusal.code):
-                sys.exit(f"report.py self-test failed: {name} was refused with: {refusal.code}")
-            return
-        sys.exit(f"report.py self-test failed: {name} was rendered")
-
     def write(root, name, entries, start, protocol=full, without=()):
         (root / name).mkdir(parents=True)
         text = ("# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
@@ -274,28 +305,36 @@ def self_test():
                 (root / name / file).write_text(files[file], encoding="utf-8")
 
     def archive_refused(case, because, write_runs):
-        """The runs that write_runs puts in an archive of their own are refused as a whole, with this reason."""
+        """What write_runs puts in an archive of its own is refused as a whole, with this reason, by the two calls
+        that every use of this script makes: newest_result() on the archive, then render() on what it returns."""
         with tempfile.TemporaryDirectory() as directory:
             write_runs(pathlib.Path(directory))
             try:
-                newest_result(pathlib.Path(directory))
+                render(newest_result(pathlib.Path(directory)))
             except SystemExit as refusal:
                 if not all(part in str(refusal.code) for part in because):
                     sys.exit(f"report.py self-test failed: {case} was refused with: {refusal.code}")
                 return
             sys.exit(f"report.py self-test failed: {case} was accepted")
 
+    def refused(case, entries, because, start="2026-12-05T10:00:00Z", protocol=full, without=()):
+        """A run that is alone in its archive, under the name of its day, is refused with this reason."""
+        archive_refused(case, (because,), lambda root: write(root, "2026-12-05", entries, start, protocol, without))
+
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
+        (root / ".gitkeep").write_text("", encoding="utf-8")
         # Made-up values, chosen for their digits; none was measured.
         batch = [entry("semanticUsers_rdg", 12.345, 6.789, 111111.6, size=1000),
                  entry("semanticUsers_dataFaker", 500.55, 0.0444, 2222.2, size=1000),
                  entry("semanticUsers_jFairy", 0.25, "NaN", 3.3e9, size=1000),
                  entry("firstName_rdg", 7654321.4, 1234.5, 0.0001)]
         write(root, "2026-12-05", batch, "2026-12-05T23:30:00Z")
-        text = render(root / "2026-12-05" / "jmh.json")
+        text = render(newest_result(root))
         for line in ("Measured in the run that started on 2026-12-05 at 23:30 UTC, with the full protocol: "
                      + PROTOCOL + "; 4 benchmarks",
+                     "[results/2026-12-05/environment.md](results/2026-12-05/environment.md); raw output: "
+                     "[jmh.json](results/2026-12-05/jmh.json), [jmh.txt](results/2026-12-05/jmh.txt).",
                      "| random-data-generator | 7,654,321 | 1,234 | 0 | 1.00 |",
                      "## Batch of flat objects, semantic, 1000 per batch",
                      "| DataFaker | 501 | 0.0444 | 2,222 | 40.55 |",
@@ -305,62 +344,126 @@ def self_test():
                 sys.exit(f"report.py self-test failed: no line '{line}' in\n{text}")
 
         # The newest run is the one that started last, not the one whose directory sorts last.
-        write(root, "2026-12-05-moved-away", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T08:00:00Z")
+        write(root, "2026-12-06", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T08:00:00Z")
         write(root, "2026-11-30", [entry("firstName_rdg", 1.0, 1.0)], "2026-11-30T08:00:00Z")
         if newest_result(root) != root / "2026-12-05" / "jmh.json":
             sys.exit(f"report.py self-test failed: the newest run is not {newest_result(root)}")
 
-        one = entry("firstName_rdg", 100.0, 1.0)
-        refused(root, "empty", [], "holds no benchmark")
-        refused(root, "quick", [dict(one, forks=1, warmupIterations=1, measurementIterations=2)], "full protocol")
-        refused(root, "average-time", [dict(one, mode="avgt")], "full protocol")
-        refused(root, "two-threads", [dict(one, threads=2)], "full protocol")
-        refused(root, "short-iterations", [dict(one, warmupTime="50 ms", measurementTime="50 ms")], "full protocol")
-        # With a JMH batch size of 10 an operation is ten calls, and the score a tenth of the calls per second.
-        refused(root, "measurement-batches", [dict(one, measurementBatchSize=10)], "full protocol")
-        refused(root, "warmup-batches", [dict(one, warmupBatchSize=10)], "full protocol")
-        refused(root, "no-batch-size", [{key: value for key, value in one.items() if key != "measurementBatchSize"}],
-                "full protocol")
-        # With -opi 10 a call is ten operations, and jmh.json is the same as with -opi 1 but for its scores: both
-        # batch sizes are 1 here. Only the protocol that environment.md records tells the two apart.
-        refused(root, "ten-operations-a-call", [one], "does not record", protocol=full.replace("-opi 1", "-opi 10"))
-        refused(root, "operations-not-recorded", [one], "does not record", protocol=full.replace(" -opi 1", ""))
-        refused(root, "operations-set-twice", [one], "does not record", protocol=full + " -opi 10")
-        # JMH reads this one as ten operations a call, "-opi" as a benchmark to leave out and "1" as one to run.
-        refused(root, "operations-hidden", [one], "does not record",
-                protocol=full.replace("-opi 1", "--opi=10 -e -opi 1"))
-        refused(root, "one-more-option", [one], "does not record", protocol=full + " -bs 1")
-        refused(root, "other-order", [one], "does not record", protocol="-opi 1 " + full.replace(" -opi 1", ""))
-        refused(root, "quick-protocol", [one], "does not record", protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1")
-        refused(root, "two-protocols", [one], "does not record", protocol=f"{full}` |\n| Protocol | `{full}")
-        refused(root, "no-protocol", [one], "does not record", protocol=None)
-        refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
-                "not a number of ops/s")
-        refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
-        # A B/op without a figure is refused: no score at all, JMH's "NaN", an infinite one. Zero is a figure.
-        for name, figure in (("no-allocation-score", {}), ("allocation-nan", {"score": "NaN"}),
-                             ("allocation-infinite", {"score": math.inf})):
-            profiled = {"gc.alloc.rate.norm": dict(figure, scoreUnit="B/op")}
-            refused(root, name, [dict(one, secondaryMetrics=profiled)], "no number of B/op")
-        write(root, "allocates-nothing", [entry("firstName_rdg", 100.0, 1.0, 0.0)], "2026-12-05T10:00:00Z")
-        if "| random-data-generator | 100 | 1.00 | 0 | 1.00 |" not in render(root / "allocates-nothing" / "jmh.json"):
+    one = entry("firstName_rdg", 100.0, 1.0)
+    refused("empty", [], "holds no benchmark")
+    refused("quick", [dict(one, forks=1, warmupIterations=1, measurementIterations=2)], "full protocol")
+    refused("average-time", [dict(one, mode="avgt")], "full protocol")
+    refused("two-threads", [dict(one, threads=2)], "full protocol")
+    refused("short-iterations", [dict(one, warmupTime="50 ms", measurementTime="50 ms")], "full protocol")
+    # With a JMH batch size of 10 an operation is ten calls, and the score a tenth of the calls per second.
+    refused("measurement-batches", [dict(one, measurementBatchSize=10)], "full protocol")
+    refused("warmup-batches", [dict(one, warmupBatchSize=10)], "full protocol")
+    refused("no-batch-size", [{key: value for key, value in one.items() if key != "measurementBatchSize"}],
+            "full protocol")
+    # With -opi 10 a call is ten operations, and jmh.json is the same as with -opi 1 but for its scores: both
+    # batch sizes are 1 here. Only the protocol that environment.md records tells the two apart.
+    refused("ten-operations-a-call", [one], "does not record", protocol=full.replace("-opi 1", "-opi 10"))
+    refused("operations-not-recorded", [one], "does not record", protocol=full.replace(" -opi 1", ""))
+    refused("operations-set-twice", [one], "does not record", protocol=full + " -opi 10")
+    # JMH reads this one as ten operations a call, "-opi" as a benchmark to leave out and "1" as one to run.
+    refused("operations-hidden", [one], "does not record", protocol=full.replace("-opi 1", "--opi=10 -e -opi 1"))
+    refused("one-more-option", [one], "does not record", protocol=full + " -bs 1")
+    refused("other-order", [one], "does not record", protocol="-opi 1 " + full.replace(" -opi 1", ""))
+    refused("quick-protocol", [one], "does not record", protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1")
+    refused("two-protocols", [one], "does not record", protocol=f"{full}` |\n| Protocol | `{full}")
+    refused("no-protocol", [one], "does not record", protocol=None)
+    refused("other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
+            "not a number of ops/s")
+    refused("no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
+    # A B/op without a figure is refused: no score at all, JMH's "NaN", an infinite one. Zero is a figure.
+    for name, figure in (("no-allocation-score", {}), ("allocation-nan", {"score": "NaN"}),
+                         ("allocation-infinite", {"score": math.inf})):
+        profiled = {"gc.alloc.rate.norm": dict(figure, scoreUnit="B/op")}
+        refused(name, [dict(one, secondaryMetrics=profiled)], "no number of B/op")
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        write(root, "2026-12-05", [entry("firstName_rdg", 100.0, 1.0, 0.0)], "2026-12-05T10:00:00Z")
+        if "| random-data-generator | 100 | 1.00 | 0 | 1.00 |" not in render(newest_result(root)):
             sys.exit("report.py self-test failed: a benchmark that allocates nothing has no B/op of 0")
-        refused(root, "unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
-        refused(root, "no-start-time", [one], "records no start time", start=None)
-        refused(root, "two-start-times", [one], "records no start time, or more than one",
-                start="2026-12-05T10:00:00Z |\n| Started | 2026-12-06T10:00:00Z")
-        for file in ("jmh.json", "jmh.txt", "environment.md"):
-            write(root, "without-" + file, [one], "2026-12-05T10:00:00Z", without=[file])
-            try:
-                render(root / ("without-" + file) / "jmh.json")
-            except SystemExit as refusal:
-                if f"has no {file}" not in str(refusal.code):
-                    sys.exit(f"report.py self-test failed: a run without {file} was refused with: {refusal.code}")
-            else:
-                sys.exit(f"report.py self-test failed: a run without {file} was rendered")
+    refused("unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
+    refused("no-start-time", [one], "records no start time", start=None)
+    refused("two-start-times", [one], "records no start time, or more than one",
+            start="2026-12-05T10:00:00Z |\n| Started | 2026-12-06T10:00:00Z")
 
-    # Every directory under results/ is a run and is checked, not only the newest: the archive is refused for an
-    # older quick run, for a newer directory that lacks a file of a run, and for one that records no start time.
+    # A run holds its three files, each a file with something in it, and nothing else.
+    for file in RUN_FILES:
+        refused(f"a run without {file}", [one], f"has no {file}", without=[file])
+
+        def empty_file(root, file=file):
+            write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z")
+            (root / "2026-12-05" / file).write_text("", encoding="utf-8")
+
+        def linked_file(root, file=file):
+            # A link to a file that exists and is not empty: this script.
+            write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z", without=[file])
+            (root / "2026-12-05" / file).symlink_to(pathlib.Path(__file__).resolve())
+
+        archive_refused(f"a run with an empty {file}", ("results/2026-12-05/", f"has no {file}"), empty_file)
+        archive_refused(f"a run whose {file} is a link", ("results/2026-12-05/", f"has no {file}", "or a link"),
+                        linked_file)
+
+    def run_with(more):
+        def write_runs(root):
+            write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z")
+            more(root / "2026-12-05")
+        return write_runs
+
+    archive_refused("a run with a fourth file", ("results/2026-12-05/", "holds 'notes.txt'"),
+                    run_with(lambda run: (run / "notes.txt").write_text("a note\n", encoding="utf-8")))
+    archive_refused("a run with a hidden file", ("results/2026-12-05/", "holds '.DS_Store'"),
+                    run_with(lambda run: (run / ".DS_Store").write_text("", encoding="utf-8")))
+    archive_refused("a run with a directory in it", ("results/2026-12-05/", "holds 'quick'"),
+                    run_with(lambda run: write(run, "quick", [one], "2026-12-05T10:00:00Z")))
+
+    # Under results/ there are runs, each a directory with the name of its day as scripts/run.sh gives it, and the
+    # empty .gitkeep; anything else is refused, whatever it holds, and so is a valid run under another name.
+    def beside_a_run(more):
+        def write_runs(root):
+            write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z")
+            more(root)
+        return write_runs
+
+    def a_run_named(name):
+        return lambda root: write(root, name, [one], "2026-12-04T10:00:00Z")
+
+    def quick_run_beside_the_runs(root):
+        for file, text in (("jmh.json", json.dumps([dict(one, forks=1)])), ("jmh.txt", "# Run complete.\n"),
+                           ("environment.md", "| Protocol | `-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1` |\n")):
+            (root / file).write_text(text, encoding="utf-8")
+
+    def link_to_a_run(root):
+        (root / "2026-12-04").symlink_to("2026-12-05", target_is_directory=True)
+
+    # Among them a day that no month has, and one whose year is written in digits that are not ASCII.
+    for name in ("2026-12-05-someone", "2026-12-05#2", "2026-12-05 2", "2026-12-5", "20261204", "2026-13-01",
+                 "2026-02-30", "２０２６-12-04", "2026-12-04\n", " 2026-12-04", "quick", ".previous",
+                 ".2026-12-04"):
+        for case, write_runs in ((f"a run named {name!r} alone", a_run_named(name)),
+                                 (f"a run named {name!r} beside a run", beside_a_run(a_run_named(name)))):
+            archive_refused(case, (f"results/ holds {name!r}", "YYYY-MM-DD"), write_runs)
+    archive_refused("the files of a quick run beside a run", ("results/ holds 'environment.md'",),
+                    beside_a_run(quick_run_beside_the_runs))
+    archive_refused("the files of a quick run alone", ("results/ holds 'environment.md'",), quick_run_beside_the_runs)
+    archive_refused("a hidden empty directory", ("results/ holds '.kept'",),
+                    beside_a_run(lambda root: (root / ".kept").mkdir()))
+    archive_refused("a hidden file", ("results/ holds '.DS_Store'",),
+                    beside_a_run(lambda root: (root / ".DS_Store").write_text("", encoding="utf-8")))
+    archive_refused("a file with the name of a day", ("results/ holds '2026-12-04'",),
+                    beside_a_run(lambda root: (root / "2026-12-04").write_text("", encoding="utf-8")))
+    archive_refused("a link to a run with the name of a day", ("results/ holds '2026-12-04'",),
+                    beside_a_run(link_to_a_run))
+    archive_refused("a .gitkeep with something in it", ("results/ holds '.gitkeep'",),
+                    beside_a_run(lambda root: (root / ".gitkeep").write_text("kept\n", encoding="utf-8")))
+    archive_refused("a .gitkeep that is a directory", ("results/ holds '.gitkeep'",),
+                    beside_a_run(lambda root: write(root, ".gitkeep", [one], "2026-12-06T10:00:00Z")))
+
+    # Every run of an archive is checked, not only the newest: the archive is refused for an older quick run, for
+    # a newer directory that lacks a file of a run, and for one that records no start time.
     quick = dict(one, forks=1, warmupIterations=1, measurementIterations=2)
 
     def older_quick_run(root):
@@ -379,10 +482,6 @@ def self_test():
         write(root, "2026-12-01", [one], "2026-12-01T10:00:00Z", protocol=full.replace("-opi 1", "-opi 10"))
         write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
 
-    def empty_directory(root):
-        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
-        (root / ".kept").mkdir()
-
     def older_run_of_one_fork(root):
         write(root, "2026-12-01", [quick], "2026-12-01T10:00:00Z")
         write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
@@ -396,26 +495,23 @@ def self_test():
                     older_run_without_start)
     archive_refused("an older run of ten operations a call", ("results/2026-12-01/", "-opi 1"),
                     older_run_of_ten_operations)
-    archive_refused("a hidden empty directory", ("results/.kept/", "has no jmh.json"), empty_directory)
     archive_refused("an archive without a run", ("run scripts/run.sh first",),
                     lambda root: (root / ".gitkeep").write_text("", encoding="utf-8"))
+    archive_refused("an archive that is not there", ("run scripts/run.sh first",), lambda root: root.rmdir())
 
-    # A run in a hidden directory is a run like any other, and a file beside the runs is none.
+    # An archive with nothing but the empty .gitkeep has no run, and neither has one that is not there.
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
         (root / ".gitkeep").write_text("", encoding="utf-8")
-        if runs(root):
+        if runs(root) or runs(root / "absent"):
             sys.exit(f"report.py self-test failed: an archive without a directory has the runs {runs(root)}")
-        write(root, ".previous", [one], "2026-12-02T10:00:00Z")
-        if newest_result(root) != root / ".previous" / "jmh.json":
-            sys.exit("report.py self-test failed: the run in a hidden directory was not found")
 
     # Two runs that started within one minute: the later second is the newer, though its directory sorts first.
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
-        write(root, "2026-12-05-first", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T10:15:01Z")
-        write(root, "2026-12-05", [entry("firstName_rdg", 2.0, 1.0)], "2026-12-05T10:15:59Z")
-        if newest_result(root) != root / "2026-12-05" / "jmh.json":
+        write(root, "2026-12-04", [entry("firstName_rdg", 2.0, 1.0)], "2026-12-05T10:15:59Z")
+        write(root, "2026-12-05", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T10:15:01Z")
+        if newest_result(root) != root / "2026-12-04" / "jmh.json":
             sys.exit(f"report.py self-test failed: of two runs of one minute, the newest is {newest_result(root)}")
         if "started on 2026-12-05 at 10:15 UTC" not in render(newest_result(root)):
             sys.exit("report.py self-test failed: the page does not give the start time to the minute")

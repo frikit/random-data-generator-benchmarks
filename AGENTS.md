@@ -145,10 +145,14 @@ last. The user guides of every module are on the [documentation site](https://fr
 - `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Measure
   again with `scripts/run.sh`, which redacts what it writes; never edit a result by hand.
 - "RESULTS.md is stale": run `python3 -I scripts/report.py` and commit what it writes.
-- `scripts/report.py` refuses a result, or says a directory under `results/` lacks a file or records no start
-  time: the result was not measured with the full protocol, or the directory is not a run that `scripts/run.sh`
-  wrote. It checks every directory under `results/`, not only the newest. Measure again or move the directory out
-  of `results/`; never edit the result or its `environment.md`.
+- `scripts/report.py` refuses a result, or says a run under `results/` lacks a file or records no start time or
+  another protocol: the result was not measured with the full protocol, or the directory is not a run that
+  `scripts/run.sh` wrote. It checks every run under `results/`, not only the newest. Measure again or move the
+  directory out of `results/`; never edit the result or its `environment.md`.
+- `scripts/report.py` says `results/` holds something that is not a run, or that a run holds a fourth entry:
+  `results/` holds only directories named `YYYY-MM-DD` by `scripts/run.sh`, each with its three files, and the
+  empty `.gitkeep`. Move the entry out of `results/` (a `.DS_Store` too); never rename a run, and never keep a
+  second run of a day there under another name.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
   `<localRepository>` in `~/.m2/settings.xml` must go.

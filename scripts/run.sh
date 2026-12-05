@@ -49,7 +49,9 @@ fi
 if [[ "$mode" == full ]]; then
   target="results/$date"
   if [[ -e "$target" ]]; then
-    echo "$target exists already: move it away or remove it, then run again." >&2
+    # A run is named for its day, so results/ has room for one run of a day, and scripts/report.py refuses a
+    # directory under results/ with any other name: the earlier run cannot stay there under a new one.
+    echo "$target exists already: move it out of results/ or remove it, then run again." >&2
     exit 1
   fi
   work="build/run"

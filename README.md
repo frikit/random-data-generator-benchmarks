@@ -86,7 +86,10 @@ less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each r
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
 repository's paths and the locale arguments there, and writes `environment.md`: when the run started, the protocol,
 the JDK, the heap and collector of the forks, the machine, its power source and mode, the commit of this repository
-and of core, and the library versions. Only a finished full run is moved into `results/`.
+and of core, and the library versions. Only a finished full run is moved into `results/`, as a directory named for
+the day (`YYYY-MM-DD`): `results/` has room for one run of a day, and `scripts/run.sh` stops if today's is there.
+`scripts/report.py` and the gate refuse anything else under `results/` (a run under another name, a loose file, a
+Finder `.DS_Store`) and any fourth file in a run: move it out, and never rename a run.
 
 ## Repository layout
 
