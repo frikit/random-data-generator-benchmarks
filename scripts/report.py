@@ -317,13 +317,22 @@ def self_test():
         return result
 
     full = FULL_PROTOCOL
-    # The options of FULL_PROTOCOL that jmh.json records are the ones FULL expects there.
-    options = dict(zip(full.split()[::2], full.split()[1::2]))
-    in_json = {"forks": int(options["-f"]), "warmupIterations": int(options["-wi"]), "threads": int(options["-t"]),
-               "measurementIterations": int(options["-i"]), "warmupTime": options["-w"].replace("s", " s"),
-               "measurementTime": options["-r"].replace("s", " s")}
-    if any(FULL[key] != value for key, value in in_json.items()) or options["-opi"] != "1":
-        sys.exit(f"report.py self-test failed: FULL_PROTOCOL ({full}) and FULL ({FULL}) name two protocols")
+    # Every option of FULL_PROTOCOL is accounted for: those that jmh.json records are the ones FULL expects there,
+    # each call is one operation, and the profiler is the GC profiler, whose B/op the page prints. With one option
+    # more or less, or one with another value, scripts/run.sh would spend a run on what this script then refuses,
+    # or on what the page does not say.
+    words = full.split()
+    options = {"-f": str(FULL["forks"]), "-wi": str(FULL["warmupIterations"]), "-t": str(FULL["threads"]),
+               "-i": str(FULL["measurementIterations"]), "-w": FULL["warmupTime"].replace(" ", ""),
+               "-r": FULL["measurementTime"].replace(" ", ""), "-opi": "1", "-prof": "gc"}
+    if len(words) % 2 or sorted(zip(words[::2], words[1::2])) != sorted(options.items()):
+        sys.exit(f"report.py self-test failed: FULL_PROTOCOL ({full}) is not the options {options}, which are what "
+                 f"FULL ({FULL}) expects in jmh.json, one operation a call and the GC profiler")
+    # And the sentence of the page says those counts.
+    said = (f"{FULL['forks']} forks, {FULL['warmupIterations']} warmup and {FULL['measurementIterations']} "
+            "measurement iterations of one second, one thread, the GC profiler")
+    if PROTOCOL != said or (FULL["warmupTime"], FULL["measurementTime"], FULL["threads"]) != ("1 s", "1 s", 1):
+        sys.exit(f"report.py self-test failed: the page says '{PROTOCOL}' of a run measured as {FULL}")
 
     def write(root, name, entries, start, protocol=full, without=(), heading=None):
         """A made-up run as scripts/redact.py leaves one: headed with the day that is its directory's name."""
