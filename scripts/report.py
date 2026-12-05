@@ -201,9 +201,15 @@ def newest_result(results):
     archive = runs(results)
     if not archive:
         sys.exit("No run under results/ yet: run scripts/run.sh first.")
+    starts = {}
     for run in archive:
         checked(run)
-    return max(archive, key=lambda run: (started(run), run.name)) / "jmh.json"
+        # Two runs do not start in one second: scripts/run.sh reads the clock once for a run that takes minutes.
+        first = starts.setdefault(started(run), run)
+        if first is not run:
+            sys.exit(f"results/{first.name}/ and results/{run.name}/ record the same start, {started(run)}: one is "
+                     "a copy of the other under another day. Move it out of results/.")
+    return max(archive, key=started) / "jmh.json"
 
 
 def is_number(value):
@@ -627,6 +633,14 @@ def self_test():
         write(root, "2026-12-06", [one], "2026-12-05T10:00:00Z", heading="# Environment of the run of 2026-12-05")
         write(root, "2026-12-07", [one], "2026-12-07T10:00:00Z")
 
+    # A copy whose heading was changed with its name still records the start of the run it was copied from.
+    def copied_with_its_heading(root):
+        write(root, "2026-12-04", [one], "2026-12-05T00:30:00Z")
+        write(root, "2026-12-05", [one], "2026-12-05T00:30:00Z")
+        write(root, "2026-12-06", [one], "2026-12-06T10:00:00Z")
+
+    archive_refused("a run copied to the day before, heading and all",
+                    ("results/2026-12-04/ and results/2026-12-05/ record the same start",), copied_with_its_heading)
     archive_refused("an older run copied to another day", ("results/2000-01-01/", "is not headed"),
                     copied_to_another_day)
     archive_refused("an older run renamed to the next day", ("results/2026-12-06/", "is not headed"),

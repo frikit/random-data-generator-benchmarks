@@ -105,7 +105,8 @@ time that a calendar and a clock have: digits alone, such as an hour 29, are ref
 `scripts/run.sh` gave it, the day it measured as `YYYY-MM-DD` (`2026-12-05`, say), and it holds `jmh.json`,
 `jmh.txt` and `environment.md`, each a file with something in it, and no fourth entry. Its `environment.md` is
 headed with that same day, so a run renamed or copied to another day is refused, and its start, which is in UTC,
-is on that day or the one before or after it, as far as a time zone moves the local day. Beside the runs there is
+is on that day or the one before or after it, as far as a time zone moves the local day; no two runs record the
+same start. Beside the runs there is
 only the empty `.gitkeep`. `scripts/report.py` refuses the whole archive for anything else, whatever it holds: a
 directory under another name (a renamed run, a hidden one), a file, a link, a `.DS_Store`. So nothing under
 `results/` goes unchecked, and the links of the results page are made of a day and three fixed file names. One
