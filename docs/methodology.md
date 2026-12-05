@@ -98,7 +98,8 @@ operations, and its `jmh.json` does not say so; the options have one definition,
 a B/op figure from the GC profiler (zero is one; none, or JMH's `NaN`, is not). It checks every run under
 `results/` that way, not only the newest, before it writes the page and when `scripts/check.sh` compares the
 page: an older quick run fails the gate. The newest run is the one whose `environment.md` records the latest start
-time, compared to the second; the results page gives that time to the minute.
+time, compared to the second; the results page gives that time to the minute. A run must record one start, a UTC
+time that a calendar and a clock have: digits alone, such as an hour 29, are refused.
 
 `results/` holds runs and nothing else. A run is a directory directly under `results/` with the name
 `scripts/run.sh` gave it, the day it measured as `YYYY-MM-DD` (`2026-12-05`, say), and it holds `jmh.json`,

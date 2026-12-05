@@ -22,6 +22,7 @@ scripts/run.sh calls it on each run before moving the files into results/; scrip
 """
 
 import argparse
+import datetime
 import getpass
 import json
 import os
@@ -246,6 +247,21 @@ def context():
     return str(pathlib.Path.home()), getpass.getuser(), socket.gethostname().split(".")[0]
 
 
+# The day and the start time of a run as scripts/run.sh gives them, in ASCII digits, which \d would not say.
+DAY = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
+MOMENT = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z")
+
+
+def exists(form, text):
+    """Whether a text has the form of a day or of a time and names one that a calendar and a clock have."""
+    found = form.fullmatch(text)
+    try:
+        datetime.datetime(*(int(part) for part in found.groups()))
+    except (AttributeError, ValueError):
+        return False
+    return True
+
+
 # A stand-in for a JVM in the self-test. Like a JVM, it empties the log of every -Xlog:...:file=<log> option that
 # reaches it, on its command line or in one of the environment variables a JVM reads; it lists the arguments it
 # was given in the file "asked" beside it, and prints the flags of a JVM that was given no heap option.
@@ -422,6 +438,20 @@ def self_test():
     for actual, wanted in checks:
         if actual != wanted:
             sys.exit(f"redact.py self-test failed: {actual!r} is not {wanted!r}")
+    # The day and the start time of a run exist, and are written in the one form scripts/run.sh gives them.
+    for form, text, wanted in (
+            (DAY, "2026-12-05", True), (DAY, "2028-02-29", True), (DAY, "2026-02-29", False),
+            (DAY, "2026-12-99", False), (DAY, "2026-13-01", False), (DAY, "0000-12-05", False),
+            (DAY, "2026-12-5", False), (DAY, "２０２６-12-05", False), (DAY, "2026-12-05\n", False),
+            (DAY, "2026-12-05T10:00:00Z", False), (DAY, "", False),
+            (MOMENT, "2026-12-05T14:03:22Z", True), (MOMENT, "2026-12-05T23:59:59Z", True),
+            (MOMENT, "2026-12-99T29:75:00Z", False), (MOMENT, "2026-12-05T29:75:00Z", False),
+            (MOMENT, "2026-12-05T23:59:60Z", False), (MOMENT, "2026-12-05T24:00:00Z", False),
+            (MOMENT, "2026-02-30T10:00:00Z", False), (MOMENT, "2026-12-05T10:00:00", False),
+            (MOMENT, "２０２６-12-05T10:00:00Z", False), (MOMENT, "2026-12-05T10:00:00Z\n", False),
+            (MOMENT, "2026-12-05", False)):
+        if exists(form, text) != wanted:
+            sys.exit(f"redact.py self-test failed: {text!r} {'does not exist' if wanted else 'exists'}")
     print("redact.py self-test passed.")
 
 
@@ -436,6 +466,13 @@ def main():
         parser.add_argument("--" + option, required=True)
     options = parser.parse_args()
     run, repo = options.run, options.repo
+    # Before a file is changed: the day becomes the heading of environment.md and the name of the run's directory,
+    # and by the start time scripts/report.py knows the newest run.
+    if not exists(DAY, options.date):
+        sys.exit(f"--date must be a day that exists, written like 2026-12-05, not '{options.date}'.")
+    if not exists(MOMENT, options.started):
+        sys.exit(f"--started must be a UTC time that exists, written like 2026-12-05T14:03:22Z, not "
+                 f"'{options.started}'.")
     home, user, host = context()
     # The forks' JVM is asked for its heap before its path is redacted.
     entries = json.loads((run / "jmh.json").read_text(encoding="utf-8"))
@@ -443,8 +480,6 @@ def main():
     for name in ("jmh.json", "jmh.txt"):
         path = run / name
         path.write_text(redact(path.read_text(encoding="utf-8"), home, user, host, str(repo)), encoding="utf-8")
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", options.started):
-        sys.exit(f"--started must be a UTC time like 2026-12-05T14:03:22Z, not '{options.started}'.")
     text = environment(entries, options.date, options.started, repo, options.protocol, options.include,
                        options.commit, forks)
     (run / "environment.md").write_text(redact(text, home, user, host, str(repo)), encoding="utf-8")

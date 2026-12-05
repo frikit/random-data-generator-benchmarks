@@ -73,22 +73,34 @@ FULL_PROTOCOL = "-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -opi 1 -prof gc"
 FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s", "warmupBatchSize": 1,
         "measurementIterations": 5, "measurementTime": "1 s", "measurementBatchSize": 1}
 PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
-STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) \|$", re.MULTILINE)
-RECORDED = re.compile(r"^\| Protocol \| `([^`]*)` \|$", re.MULTILINE)
 RUN_FILES = ("jmh.json", "jmh.txt", "environment.md")
-# The name of a run's directory, before it is read as a day: ASCII digits only, which \d would not say.
+# The name of a run's directory, and the row of a start time, before they are read as a day and a time: ASCII
+# digits only, which \d would not say.
 RUN_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+STARTED = re.compile(r"\| Started \| (([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z) \|")
+
+
+def lines_of(run, beginning):
+    """The lines of a run's environment.md that begin this way, whatever follows: a row is found by its label, not
+    by the form of its value, so that a second row is seen even when it does not look like the first."""
+    environment = run / "environment.md"
+    text = environment.read_text(encoding="utf-8") if environment.is_file() else ""
+    return [line for line in text.split("\n") if line.startswith(beginning)]
 
 
 def started(run):
     """When a run started, as scripts/redact.py wrote it to its environment.md: a UTC time to the second, in a form
-    whose order as text is its order in time (2026-12-05T14:03:22Z)."""
-    environment = run / "environment.md"
-    found = STARTED.findall(environment.read_text(encoding="utf-8")) if environment.is_file() else []
-    if len(found) != 1:
-        sys.exit(f"results/{run.name}/environment.md records no start time, or more than one: every directory "
-                 "under results/ must be a run that scripts/run.sh wrote. Move anything else out of results/.")
-    return found[0]
+    whose order as text is its order in time (2026-12-05T14:03:22Z). The one Started row must hold a time that
+    exists: digits alone would let 2026-12-99T29:75:00Z be the newest run, and reach the page."""
+    rows = lines_of(run, "| Started |")
+    moment = STARTED.fullmatch(rows[0]) if len(rows) == 1 else None
+    try:
+        datetime.datetime(*(int(part) for part in moment.groups()[1:]))
+    except (AttributeError, ValueError):
+        sys.exit(f"results/{run.name}/environment.md records no start time, or more than one, or one that is not "
+                 "a UTC time that exists, written like 2026-12-05T14:03:22Z: every directory under results/ must "
+                 "be a run that scripts/run.sh wrote. Move anything else out of results/.")
+    return moment.group(1)
 
 
 def measured_as_run(run):
@@ -100,10 +112,9 @@ def measured_as_run(run):
     own (in "--opi=10 -e -opi 1" the operations are ten). They are compared whole with FULL_PROTOCOL, which is what
     scripts/run.sh gives JMH and has scripts/redact.py record.
     """
-    environment = run / "environment.md"
-    recorded = RECORDED.findall(environment.read_text(encoding="utf-8")) if environment.is_file() else []
-    if recorded != [FULL_PROTOCOL]:
-        found = " and ".join(f"`{protocol}`" for protocol in recorded) or "no protocol"
+    rows = lines_of(run, "| Protocol |")
+    if rows != [f"| Protocol | `{FULL_PROTOCOL}` |"]:
+        found = " and ".join(f"'{row}'" for row in rows) or "no protocol"
         sys.exit(f"results/{run.name}/environment.md does not record the protocol of a full run, `{FULL_PROTOCOL}`, "
                  f"and that alone (it records {found}): it is a smoke run, or a run measured another way. Measure "
                  "again with scripts/run.sh.")
@@ -392,6 +403,17 @@ def self_test():
     refused("no-start-time", [one], "records no start time", start=None)
     refused("two-start-times", [one], "records no start time, or more than one",
             start="2026-12-05T10:00:00Z |\n| Started | 2026-12-06T10:00:00Z")
+    refused("a second Started row that holds no time", [one], "records no start time, or more than one",
+            start="2026-12-05T10:00:00Z |\n| Started | later")
+    refused("a second Protocol row in another form", [one], "does not record", protocol=f"{full}` |\n| Protocol | `")
+    # A start is a UTC time that exists, in the one form scripts/run.sh writes: not a day or an hour that no
+    # calendar or clock has, a leap second, midnight as 24:00, digits that are not ASCII, another zone or form.
+    for start in ("2026-12-99T29:75:00Z", "2026-12-05T29:75:00Z", "2026-12-05T23:59:60Z", "2026-12-05T24:00:00Z",
+                  "2026-02-30T10:00:00Z", "2026-13-05T10:00:00Z", "0000-12-05T10:00:00Z", "2026-12-05T10:00:00",
+                  "２０２６-12-05T10:00:00Z", "2026-12-05T10:00:00+00:00", "2026-12-05 10:00:00Z",
+                  "2026-12-05T10:00:00z", "2026-12-05T10:00:00Z ", " 2026-12-05T10:00:00Z", "2026-12-05T10:00Z",
+                  "2026-12-05T10:00:00.5Z", "2026-12-5T10:00:00Z", "later"):
+        refused(f"a run that records the start {start!r}", [one], "not a UTC time that exists", start=start)
 
     # A run holds its three files, each a file with something in it, and nothing else.
     for file in RUN_FILES:
@@ -498,6 +520,14 @@ def self_test():
                     newer_run_without_result)
     archive_refused("an older run without a start time", ("results/2026-12-01/", "no start time"),
                     older_run_without_start)
+
+    # A start that no calendar has would be later, as text, than every real one of its month.
+    def older_run_with_an_impossible_start(root):
+        write(root, "2026-12-01", [one], "2026-12-99T29:75:00Z")
+        write(root, "2026-12-02", [one], "2026-12-02T10:00:00Z")
+
+    archive_refused("an older run with a start that does not exist",
+                    ("results/2026-12-01/", "not a UTC time that exists"), older_run_with_an_impossible_start)
     archive_refused("an older run of ten operations a call", ("results/2026-12-01/", "protocol of a full run"),
                     older_run_of_ten_operations)
     archive_refused("an archive without a run", ("run scripts/run.sh first",),
