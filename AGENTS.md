@@ -61,8 +61,11 @@ compared with the numbers beside it.
   touches the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
-- **While a measurement runs:** JMH runs inside a Gradle daemon, so a `./gradlew --stop` anywhere on the machine,
-  from another checkout or an IDE, ends the run, and nothing of it is kept.
+- **While a measurement runs:** the `jmh` task starts JMH in a JVM of its own, a child of the Gradle daemon that
+  runs the build. Never stop that daemon: a `./gradlew --stop` stops every daemon of its own Gradle version, from
+  whichever checkout it is run, and none of another version. An interrupted run leaves nothing in `results/`,
+  where `scripts/run.sh` moves only a finished run; its partial output stays under `build/` (`build/run/`, or
+  `build/quick/` for a quick run) until the next run of the same kind removes it.
 - **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 5; a full `scripts/run.sh` about
   25, on an otherwise idle machine.
 
