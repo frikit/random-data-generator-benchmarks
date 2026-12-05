@@ -79,6 +79,8 @@ RUN_FILES = ("jmh.json", "jmh.txt", "environment.md")
 # digits only, which \d would not say.
 RUN_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 STARTED = re.compile(r"\| Started \| (([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z) \|")
+# The size of a batch, as JMH records the parameter of a BulkBenchmark method: a whole number above zero.
+BATCH = re.compile(r"[1-9][0-9]*")
 
 
 def lines_of(run, beginning):
@@ -239,27 +241,53 @@ def measured(path):
         sys.exit(f"{where} is not JSON ({problem}): it is not the output of a finished run.")
     if not isinstance(entries, list) or not entries:
         sys.exit(f"{where} holds no benchmark: it is not the output of a finished run.")
+    rows = set()
     for entry in entries:
-        name = str(entry.get("benchmark", "a benchmark without a name")).rsplit(".", 1)[-1]
-        other = {key: entry.get(key) for key in FULL if entry.get(key) != FULL[key]}
+        if not isinstance(entry, dict) or not isinstance(entry.get("benchmark"), str):
+            sys.exit(f"{where} holds an entry that is not a benchmark with a name: it is not the output of a "
+                     "finished run.")
+        name = entry["benchmark"].rsplit(".", 1)[-1]
+        # A number of JSON and the same number, not something equal to it: true is 1 to Python, and 3.0 is 3.
+        other = {key: entry.get(key) for key in FULL
+                 if type(entry.get(key)) is not type(FULL[key]) or entry.get(key) != FULL[key]}
         if other:
             sys.exit(f"{where}: {name} was not measured with the full protocol ({other}; a full run has {FULL}): "
                      "it is a smoke run, or a run measured another way.")
-        metric = entry.get("primaryMetric", {})
-        if metric.get("scoreUnit") != "ops/s" or not is_number(metric.get("score")):
-            sys.exit(f"{where}: the score of {name} is not a number of ops/s "
+        metric = entry.get("primaryMetric") if isinstance(entry.get("primaryMetric"), dict) else {}
+        if metric.get("scoreUnit") != "ops/s" or not is_number(metric.get("score")) or metric["score"] <= 0:
+            sys.exit(f"{where}: the score of {name} is not a number of ops/s above zero "
                      f"({metric.get('score')} {metric.get('scoreUnit')}).")
-        allocation = entry.get("secondaryMetrics", {}).get("gc.alloc.rate.norm")
+        profiled = entry.get("secondaryMetrics") if isinstance(entry.get("secondaryMetrics"), dict) else {}
+        allocation = profiled.get("gc.alloc.rate.norm")
         if allocation is None:
             sys.exit(f"{where}: {name} has no B/op: the run was measured without the GC profiler.")
-        if allocation.get("scoreUnit") != "B/op" or not is_number(allocation.get("score")):
-            sys.exit(f"{where}: {name} has no number of B/op "
-                     f"({allocation.get('score')} {allocation.get('scoreUnit')}): the GC profiler gave no figure.")
-        workload, _, library = name.partition("_")
-        if workload not in WORKLOADS or not library:
-            sys.exit(f"{where}: {name} is not <workload>_<library> with a workload this script names: "
-                     "add the workload to WORKLOADS.")
+        if (not isinstance(allocation, dict) or allocation.get("scoreUnit") != "B/op"
+                or not is_number(allocation.get("score")) or allocation["score"] < 0):
+            sys.exit(f"{where}: {name} has no number of B/op ({allocation}): the GC profiler gave no figure.")
+        # What reaches the page of a benchmark's name and parameters is what this script names, not what the file
+        # says: a workload, a library, and for a batch its size, in ASCII digits.
+        workload, library, size = row_of(entry)
+        if workload not in WORKLOADS or library not in LIBRARIES:
+            sys.exit(f"{where}: {name} is not <workload>_<library> with a workload and a library this script "
+                     "names: add the workload to WORKLOADS, the library to LIBRARIES.")
+        if (entry.get("params", {}) != ({} if size is None else {"size": size})
+                or size is not None and not BATCH.fullmatch(size)):
+            sys.exit(f"{where}: {name} has the parameters {entry.get('params')}: this script knows a benchmark "
+                     "without parameters, and one with the size of its batch, a whole number above zero.")
+        if (workload, library, size) in rows:
+            sys.exit(f"{where}: {name}{' of ' + size if size else ''} is there twice: it is not the output of one "
+                     "run.")
+        rows.add((workload, library, size))
     return entries
+
+
+def row_of(entry):
+    """The workload and the library in a benchmark's name, <workload>_<library>, and the size of its batch if it
+    has one, as JMH records the parameter: a text."""
+    workload, _, library = entry["benchmark"].rsplit(".", 1)[-1].partition("_")
+    parameters = entry.get("params")
+    size = parameters.get("size") if isinstance(parameters, dict) else None
+    return workload, library, size if isinstance(size, str) else None
 
 
 def render(path):
@@ -267,8 +295,7 @@ def render(path):
     entries = checked(run)
     rows = {}
     for entry in entries:
-        workload, library = entry["benchmark"].rsplit(".", 1)[1].split("_", 1)
-        size = entry.get("params", {}).get("size")
+        workload, library, size = row_of(entry)
         metric = entry["primaryMetric"]
         allocation = entry["secondaryMetrics"]["gc.alloc.rate.norm"].get("score")
         rows.setdefault((workload, size), []).append((library, metric["score"], metric.get("scoreError"), allocation))
@@ -300,7 +327,7 @@ def render(path):
             # Two significant digits below 1, so that a ratio of 0.005 does not print as 0.00.
             ratio = "" if not reference else (f"{value / reference:.2f}" if value >= reference
                                               else ratio_below_one(value / reference))
-            lines.append(f"| {LIBRARIES.get(library, library)} | {score(value)} | {score(error)} | "
+            lines.append(f"| {LIBRARIES[library]} | {score(value)} | {score(error)} | "
                          f"{whole(allocation)} | {ratio} |")
         lines.append("")
     return "\n".join(lines)
@@ -430,6 +457,44 @@ def self_test():
         if "| random-data-generator | 100 | 1.00 | 0 | 1.00 |" not in render(newest_result(root)):
             sys.exit("report.py self-test failed: a benchmark that allocates nothing has no B/op of 0")
     refused("unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
+    # A name reaches the page only as the library this script names for it, never as the file has it.
+    for name in ("firstName_someone", "firstName_someone | 9,999,999 | 0 | 0 | 99 |", "firstName_", "firstName",
+                 "firstName_rdg_rdg", "firstName_RDG"):
+        refused(f"a benchmark named {name!r}", [one, entry(name, 100.0, 1.0)], "LIBRARIES")
+    refused("an entry that is no benchmark", [one, 7], "not a benchmark with a name")
+    refused("a benchmark without a name", [{key: value for key, value in one.items() if key != "benchmark"}],
+            "not a benchmark with a name")
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        write(root, "2026-12-05", [dict(one, benchmark="firstName_rdg")], "2026-12-05T10:00:00Z")
+        if "| random-data-generator | 100 | 1.00 | 1,000 | 1.00 |" not in render(newest_result(root)):
+            sys.exit("report.py self-test failed: a benchmark named without its package is not rendered")
+    # The size of a batch is a whole number above zero in ASCII digits, and the only parameter.
+    users = entry("structuralUsers_rdg", 100.0, 1.0)
+    for parameters in ({"size": " 1_0 "}, {"size": "１００"}, {"size": "-5"}, {"size": "0"},
+                       {"size": "0100"}, {"size": "1e3"}, {"size": ""}, {"size": 100}, {"size": None},
+                       {"size": "100", "seed": "1"}, {"seed": "1"}, None, "100", ["100"]):
+        refused(f"a batch with the parameters {parameters!r}", [dict(users, params=parameters)],
+                "has the parameters")
+    # Python takes true for 1 and 3.0 for 3; a run records the numbers themselves.
+    for field, value in (("threads", True), ("measurementBatchSize", True), ("forks", 3.0), ("forks", "3"),
+                         ("warmupIterations", 3.0), ("mode", ["thrpt"])):
+        refused(f"a benchmark with {field} {value!r}", [dict(one, **{field: value})], "full protocol")
+    # One run measures a benchmark once, and a batch once at each size.
+    refused("a benchmark that is there twice", [one, entry("firstName_rdg", 99999.0, 1.0)], "is there twice")
+    refused("a batch that is there twice at one size",
+            [entry("structuralUsers_rdg", 1.0, 1.0, size=100), entry("structuralUsers_rdg", 2.0, 1.0, size=1000),
+             entry("structuralUsers_rdg", 3.0, 1.0, size=100)], "structuralUsers_rdg of 100 is there twice")
+    # A throughput is above zero and an allocation is not below it; neither is a text or a list.
+    for case, metric in (("of -5 ops/s", {"score": -5.0, "scoreUnit": "ops/s"}),
+                         ("of 0 ops/s", {"score": 0, "scoreUnit": "ops/s"}),
+                         ("that is a text", {"score": "100", "scoreUnit": "ops/s"}),
+                         ("that is true", {"score": True, "scoreUnit": "ops/s"}), ("that is no object", [100.0])):
+        refused(f"a score {case}", [dict(one, primaryMetric=metric)], "not a number of ops/s above zero")
+    for case, profiled in (("of -5", {"gc.alloc.rate.norm": {"score": -5.0, "scoreUnit": "B/op"}}),
+                           ("that is no object", {"gc.alloc.rate.norm": 1000.0})):
+        refused(f"a B/op {case}", [dict(one, secondaryMetrics=profiled)], "no number of B/op")
+    refused("metrics that are no object", [dict(one, secondaryMetrics=[1000.0])], "without the GC profiler")
     refused("no-start-time", [one], "records no start time", start=None)
     refused("two-start-times", [one], "records no start time, or more than one",
             start="2026-12-05T10:00:00Z |\n| Started | 2026-12-06T10:00:00Z")

@@ -23,6 +23,8 @@ path with the others; the README's "Considered and left out" table lists the one
    `FakerResourcesTest` checks that JavaFaker and DataFaker still read their own files.
    If a method fails, fix the preparation, never the test.
 5. **Names.** Add the library's display name to `LIBRARIES` in `scripts/report.py`, and a new workload to
-   `WORKLOADS`; add the library to the README's tables and to docs/methodology.md.
+   `WORKLOADS`; add the library to the README's tables and to docs/methodology.md. The report refuses a result
+   with a method whose workload or library it does not name, and one with a JMH parameter other than the `size` of
+   a batch: a new `@Param` needs a place in `scripts/report.py` first.
 6. **Gate and run.** `scripts/check.sh`, then `scripts/run.sh --quick` to see that it runs under JMH. The next full
    run is the owner's.
