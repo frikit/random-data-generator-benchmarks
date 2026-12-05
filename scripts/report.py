@@ -12,8 +12,8 @@ YYYY-MM-DD, and beside the runs only the empty .gitkeep. Anything else there is 
 directory under another name (a renamed run, a hidden one), a file, a link. Every run is checked before the page is
 written or compared, not only the newest: it holds jmh.json, jmh.txt and environment.md and nothing else, its
 environment.md is headed with the day that is the directory's name and records one start, a UTC time that exists
-and is no more than a day from that local day, and it was measured as below. The newest run is the one that records
-the latest start, to the second.
+and is no more than a day from that local day, and it was measured as below. No two runs record the same start, and
+the newest run is the one that records the latest, to the second.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
@@ -22,6 +22,10 @@ another mode or unit, never reaches RESULTS.md. That is checked twice: in what j
 and in the protocol that environment.md records, which must be the options of a full run to the letter, since
 jmh.json does not record the operations of one call (JMH's -opi). Those options have one definition, here
 (FULL_PROTOCOL), and scripts/run.sh measures with it.
+
+Nothing reaches RESULTS.md as a file has it but numbers: the day in its links is the name of a directory that was
+checked to be a day, the start is a time that was checked to exist, a workload and a library are printed under the
+names this script gives them, and the size of a batch is a whole number in ASCII digits.
 """
 
 import datetime

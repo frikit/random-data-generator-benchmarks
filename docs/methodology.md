@@ -106,12 +106,11 @@ time that a calendar and a clock have: digits alone, such as an hour 29, are ref
 `jmh.txt` and `environment.md`, each a file with something in it, and no fourth entry. Its `environment.md` is
 headed with that same day, so a run renamed or copied to another day is refused, and its start, which is in UTC,
 is on that day or the one before or after it, as far as a time zone moves the local day; no two runs record the
-same start. Beside the runs there is
-only the empty `.gitkeep`. `scripts/report.py` refuses the whole archive for anything else, whatever it holds: a
-directory under another name (a renamed run, a hidden one), a file, a link, a `.DS_Store`. So nothing under
-`results/` goes unchecked, and the links of the results page are made of a day and three fixed file names. One
-consequence: `results/` has room for one run of a day; `scripts/run.sh` stops when today's directory exists, and
-the earlier run must be removed or moved out of `results/` first.
+same start. Beside the runs there is only the empty `.gitkeep`. `scripts/report.py` refuses the whole archive for
+anything else, whatever it holds: a directory under another name (a renamed run, a hidden one), a file, a link, a
+`.DS_Store`. So nothing under `results/` goes unchecked, and the links of the results page are made of a day and
+three fixed file names. One consequence: `results/` has room for one run of a day; `scripts/run.sh` stops when
+today's directory exists, and the earlier run must be removed or moved out of `results/` first.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and
