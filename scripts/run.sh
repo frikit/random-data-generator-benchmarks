@@ -8,8 +8,8 @@
 #        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 3 minutes)
 #        scripts/run.sh [--quick] --include 'ObjectBenchmark.structural.*'
 #                                             only the benchmarks whose name matches the regex (a partial full
-#                                             run still ends in results/<date>/, and RESULTS.md says how many
-#                                             benchmarks it has)
+#                                             run still ends in results/<date>/ and, as the newest run, becomes
+#                                             RESULTS.md, which says how many benchmarks it has)
 #
 # Before measuring, it installs the pinned core (scripts/install_core.sh) and runs the tests, so that no library is
 # measured on results that are incomplete or on another library's data. JMH writes under build/; scripts/redact.py
@@ -36,6 +36,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 date="$(date +%F)"
+# When the run started, in UTC: scripts/report.py takes the run that started last as the newest.
+started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # The commit that is measured, taken before anything is built.
 commit="$(git rev-parse HEAD 2>/dev/null || true)"
 if [[ -z "$commit" ]]; then
@@ -64,7 +66,7 @@ rm -rf "$work"
 mkdir -p "$work"
 ./gradlew --console=plain jmh -PjmhInclude="$include" -PjmhProtocol="$protocol -foe true" -PjmhOutput="$repo_root/$work"
 python3 -I scripts/redact.py "$work" "$repo_root" \
-  --protocol "$protocol" --include "$include" --date "$date" --commit "$commit"
+  --protocol "$protocol" --include "$include" --date "$date" --started "$started" --commit "$commit"
 
 if [[ "$mode" == full ]]; then
   mkdir -p results

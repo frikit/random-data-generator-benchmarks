@@ -79,7 +79,7 @@ compared with the numbers beside it.
 | `src/test/java/io/github/frikit/rdg/benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
 | `src/test/java/io/github/frikit/rdg/benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
-| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
+| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (start time, protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
 | `gradle.properties` | `coreVersion` and `coreRevision`: the core commit under test |
 
@@ -141,6 +141,9 @@ last. The user guides of every module are on the [documentation site](https://fr
 - `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Measure
   again with `scripts/run.sh`, which redacts what it writes; never edit a result by hand.
 - "RESULTS.md is stale": run `python3 -I scripts/report.py` and commit what it writes.
+- `scripts/report.py` refuses a result, or says a directory under `results/` records no start time: the result
+  was not measured with the full protocol, or the directory is not a run that `scripts/run.sh` wrote. Measure
+  again or move the directory out of `results/`; never edit the result or its `environment.md`.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
   `<localRepository>` in `~/.m2/settings.xml` must go.

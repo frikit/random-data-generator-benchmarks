@@ -1,15 +1,23 @@
 """Turn the newest full run under results/ into RESULTS.md: one table per workload, a row per library.
 
-Usage: python3 -I scripts/report.py          write RESULTS.md from the newest results/<YYYY-MM-DD>/jmh.json
-       python3 -I scripts/report.py --check  fail if RESULTS.md is not what the newest result gives
+Usage: python3 -I scripts/report.py              write RESULTS.md from the newest run under results/
+       python3 -I scripts/report.py --check      fail if RESULTS.md is not what the newest run gives
+       python3 -I scripts/report.py --self-test  check this script on made-up results in a temporary directory
 
-A result that was not measured with the full protocol (3 forks, 3 warmup and 5 measurement iterations, as
-scripts/run.sh runs it without --quick) is refused, so a smoke run never reaches RESULTS.md.
+The newest run is the one whose environment.md records the latest start time, whatever its directory is called.
+
+A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
+measurement iterations of one second, one thread, throughput in ops/s, with the GC profiler's B/op, as scripts/run.sh
+measures without --quick. Anything else is refused, so a smoke run, or a run in another mode or unit, never reaches
+RESULTS.md.
 """
 
 import json
+import math
 import pathlib
+import re
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
@@ -42,21 +50,46 @@ WORKLOADS = {
     "semanticUsers": "Batch of flat objects, semantic",
 }
 
-FULL = {"forks": 3, "warmupIterations": 3, "measurementIterations": 5}
+# What every benchmark of a full run records, and what the page then says of the run; render() checks each of them.
+FULL = {"mode": "thrpt", "threads": 1, "forks": 3, "warmupIterations": 3, "warmupTime": "1 s",
+        "measurementIterations": 5, "measurementTime": "1 s"}
+PROTOCOL = "3 forks, 3 warmup and 5 measurement iterations of one second, one thread, the GC profiler"
+STARTED = re.compile(r"^\| Started \| (\d{4}-\d\d-\d\d)T(\d\d:\d\d):\d\dZ \|$", re.MULTILINE)
 
 
-def newest_result():
-    runs = sorted(path for path in RESULTS.glob("*/jmh.json"))
+def started(run):
+    """The UTC day and minute a run started, as scripts/redact.py wrote them to its environment.md."""
+    environment = run / "environment.md"
+    match = STARTED.search(environment.read_text(encoding="utf-8")) if environment.is_file() else None
+    if not match:
+        sys.exit(f"results/{run.name}/environment.md records no start time: every directory under results/ must be "
+                 "a run that scripts/run.sh wrote. Move anything else out of results/.")
+    return match.groups()
+
+
+def newest_result(results):
+    runs = [path.parent for path in results.glob("*/jmh.json")]
     if not runs:
         sys.exit("No results/<date>/jmh.json yet: run scripts/run.sh first.")
-    return runs[-1]
+    return max(runs, key=lambda run: (started(run), run.name)) / "jmh.json"
 
 
-def number(value, digits=0):
-    # JMH writes "NaN" for an error it cannot compute; such a cell stays empty.
-    if not isinstance(value, (int, float)) or value != value:
+def is_number(value):
+    # JMH writes "NaN" for a value it cannot compute.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def score(value):
+    """A score or its error: whole from 1,000 up, three significant digits below, so that 12.345 is 12.3."""
+    if not is_number(value):
         return ""
-    return f"{value:,.{digits}f}"
+    if value == 0 or abs(value) >= 1000:
+        return f"{value:,.0f}"
+    return f"{value:,.{max(2 - math.floor(math.log10(abs(value))), 0)}f}"
+
+
+def whole(value):
+    return f"{value:,.0f}" if is_number(value) else ""
 
 
 def ratio_below_one(value):
@@ -67,30 +100,53 @@ def ratio_below_one(value):
     return f"{value:.{digits + 1}f}"
 
 
-def render(path):
-    entries = json.loads(path.read_text(encoding="utf-8"))
+def measured(path):
+    """The benchmarks of a result, each one measured with the full protocol and in the units the page prints."""
+    where = f"results/{path.parent.name}/{path.name}"
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as problem:
+        sys.exit(f"{where} is not JSON ({problem}): it is not the output of a finished run.")
+    if not isinstance(entries, list) or not entries:
+        sys.exit(f"{where} holds no benchmark: it is not the output of a finished run.")
     for entry in entries:
-        protocol = {key: entry.get(key) for key in FULL}
-        if protocol != FULL:
-            sys.exit(f"{path} was not measured with the full protocol ({protocol}): it is a smoke run.")
+        name = str(entry.get("benchmark", "a benchmark without a name")).rsplit(".", 1)[-1]
+        other = {key: entry.get(key) for key in FULL if entry.get(key) != FULL[key]}
+        if other:
+            sys.exit(f"{where}: {name} was not measured with the full protocol ({other}; a full run has {FULL}): "
+                     "it is a smoke run, or a run measured another way.")
+        metric = entry.get("primaryMetric", {})
+        if metric.get("scoreUnit") != "ops/s" or not is_number(metric.get("score")):
+            sys.exit(f"{where}: the score of {name} is not a number of ops/s "
+                     f"({metric.get('score')} {metric.get('scoreUnit')}).")
+        if entry.get("secondaryMetrics", {}).get("gc.alloc.rate.norm", {}).get("scoreUnit") != "B/op":
+            sys.exit(f"{where}: {name} has no B/op: the run was measured without the GC profiler.")
+        workload, _, library = name.partition("_")
+        if workload not in WORKLOADS or not library:
+            sys.exit(f"{where}: {name} is not <workload>_<library> with a workload this script names: "
+                     "add the workload to WORKLOADS.")
+    return entries
+
+
+def render(path):
+    entries = measured(path)
     rows = {}
     for entry in entries:
-        method = entry["benchmark"].rsplit(".", 1)[1]
-        workload, library = method.split("_", 1)
+        workload, library = entry["benchmark"].rsplit(".", 1)[1].split("_", 1)
         size = entry.get("params", {}).get("size")
-        key = (workload, size)
         metric = entry["primaryMetric"]
-        allocation = entry.get("secondaryMetrics", {}).get("gc.alloc.rate.norm", {}).get("score")
-        rows.setdefault(key, []).append((library, metric["score"], metric["scoreError"], allocation))
-    date = path.parent.name
+        allocation = entry["secondaryMetrics"]["gc.alloc.rate.norm"].get("score")
+        rows.setdefault((workload, size), []).append((library, metric["score"], metric.get("scoreError"), allocation))
+    run = path.parent
+    day, minute = started(run)
     lines = [
         "# Results",
         "",
-        f"Measured on {date} with the full protocol: 3 forks, 3 warmup and 5 measurement iterations of one second, one "
-        f"thread, the GC profiler; {len(entries)} benchmarks (a run limited with --include has fewer). Machine, JDK "
-        "and the versions measured: "
-        f"[results/{date}/environment.md](results/{date}/environment.md); raw output: "
-        f"[jmh.json](results/{date}/jmh.json), [jmh.txt](results/{date}/jmh.txt).",
+        f"Measured in the run that started on {day} at {minute} UTC, with the full protocol: {PROTOCOL}; "
+        f"{len(entries)} benchmarks (a run limited with --include has fewer). Machine, JDK and the versions "
+        "measured: "
+        f"[results/{run.name}/environment.md](results/{run.name}/environment.md); raw output: "
+        f"[jmh.json](results/{run.name}/jmh.json), [jmh.txt](results/{run.name}/jmh.txt).",
         "",
         "Higher ops/s is better. The error is JMH's 99.9% confidence interval. B/op is the memory allocated per "
         "operation. A library without an equivalent workload has no row. Read [docs/methodology.md]"
@@ -103,27 +159,106 @@ def render(path):
         lines += [f"## {title}", "", "| Library | ops/s | ± error | B/op | × random-data-generator |",
                   "|:---|---:|---:|---:|---:|"]
         entries_here = sorted(rows[(workload, size)], key=lambda row: -row[1])
-        reference = next((score for library, score, _, _ in entries_here if library == "rdg"), None)
-        for library, score, error, allocation in entries_here:
+        reference = next((value for library, value, _, _ in entries_here if library == "rdg"), None)
+        for library, value, error, allocation in entries_here:
             # Two significant digits below 1, so that a ratio of 0.005 does not print as 0.00.
-            ratio = "" if not reference else (f"{score / reference:.2f}" if score >= reference
-                                              else ratio_below_one(score / reference))
-            lines.append(f"| {LIBRARIES.get(library, library)} | {number(score)} | {number(error)} | "
-                         f"{number(allocation)} | {ratio} |")
+            ratio = "" if not reference else (f"{value / reference:.2f}" if value >= reference
+                                              else ratio_below_one(value / reference))
+            lines.append(f"| {LIBRARIES.get(library, library)} | {score(value)} | {score(error)} | "
+                         f"{whole(allocation)} | {ratio} |")
         lines.append("")
     return "\n".join(lines)
 
 
+def self_test():
+    def entry(method, value, error, allocation=1000.0, size=None, **other):
+        result = {"benchmark": "io.github.frikit.rdg.benchmarks.Benchmark." + method, **FULL,
+                  "primaryMetric": {"score": value, "scoreError": error, "scoreUnit": "ops/s"},
+                  "secondaryMetrics": {"gc.alloc.rate.norm": {"score": allocation, "scoreUnit": "B/op"}}}
+        if size:
+            result["params"] = {"size": str(size)}
+        result.update(other)
+        return result
+
+    def refused(root, name, entries, because, start="2026-12-05T10:00:00Z"):
+        write(root, name, entries, start)
+        try:
+            render(root / name / "jmh.json")
+        except SystemExit as refusal:
+            if because not in str(refusal.code):
+                sys.exit(f"report.py self-test failed: {name} was refused with: {refusal.code}")
+            return
+        sys.exit(f"report.py self-test failed: {name} was rendered")
+
+    def write(root, name, entries, start):
+        (root / name).mkdir(parents=True)
+        (root / name / "jmh.json").write_text(json.dumps(entries), encoding="utf-8")
+        text = "# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
+        (root / name / "environment.md").write_text(text, encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        # Made-up values, chosen for their digits; none was measured.
+        batch = [entry("semanticUsers_rdg", 12.345, 6.789, 111111.6, size=1000),
+                 entry("semanticUsers_dataFaker", 500.55, 0.0444, 2222.2, size=1000),
+                 entry("semanticUsers_jFairy", 0.25, "NaN", 3.3e9, size=1000),
+                 entry("firstName_rdg", 7654321.4, 1234.5, 0.0001)]
+        write(root, "2026-12-05", batch, "2026-12-05T23:30:00Z")
+        text = render(root / "2026-12-05" / "jmh.json")
+        for line in ("Measured in the run that started on 2026-12-05 at 23:30 UTC, with the full protocol: "
+                     + PROTOCOL + "; 4 benchmarks",
+                     "| random-data-generator | 7,654,321 | 1,234 | 0 | 1.00 |",
+                     "## Batch of flat objects, semantic, 1000 per batch",
+                     "| DataFaker | 501 | 0.0444 | 2,222 | 40.55 |",
+                     "| random-data-generator | 12.3 | 6.79 | 111,112 | 1.00 |",
+                     "| jfairy | 0.250 |  | 3,300,000,000 | 0.020 |"):
+            if line not in text:
+                sys.exit(f"report.py self-test failed: no line '{line}' in\n{text}")
+
+        # The newest run is the one that started last, not the one whose directory sorts last.
+        write(root, "2026-12-05-moved-away", [entry("firstName_rdg", 1.0, 1.0)], "2026-12-05T08:00:00Z")
+        write(root, "2026-11-30", [entry("firstName_rdg", 1.0, 1.0)], "2026-11-30T08:00:00Z")
+        if newest_result(root) != root / "2026-12-05" / "jmh.json":
+            sys.exit(f"report.py self-test failed: the newest run is not {newest_result(root)}")
+
+        one = entry("firstName_rdg", 100.0, 1.0)
+        refused(root, "empty", [], "holds no benchmark")
+        refused(root, "quick", [dict(one, forks=1, warmupIterations=1, measurementIterations=2)], "full protocol")
+        refused(root, "average-time", [dict(one, mode="avgt")], "full protocol")
+        refused(root, "two-threads", [dict(one, threads=2)], "full protocol")
+        refused(root, "short-iterations", [dict(one, warmupTime="50 ms", measurementTime="50 ms")], "full protocol")
+        refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
+                "not a number of ops/s")
+        refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
+        refused(root, "unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
+        refused(root, "no-start-time", [one], "records no start time", start=None)
+        try:
+            newest_result(root)
+        except SystemExit as refusal:
+            if "records no start time" not in str(refusal.code):
+                sys.exit(f"report.py self-test failed: {refusal.code}")
+        else:
+            sys.exit("report.py self-test failed: a directory without a start time was accepted as a run")
+    print("report.py self-test passed.")
+
+
 def main():
-    text = render(newest_result())
-    if "--check" in sys.argv[1:]:
+    arguments = sys.argv[1:]
+    if arguments == ["--self-test"]:
+        self_test()
+        return
+    if arguments not in ([], ["--check"]):
+        sys.exit(__doc__)
+    result = newest_result(RESULTS)
+    text = render(result)
+    if arguments:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
         if current != text:
             sys.exit("RESULTS.md is not what the newest result gives: run python3 -I scripts/report.py.")
         print("RESULTS.md matches the newest result.")
         return
     OUTPUT.write_text(text, encoding="utf-8")
-    print(f"Wrote {OUTPUT.relative_to(ROOT)} from {newest_result().relative_to(ROOT)}.")
+    print(f"Wrote {OUTPUT.relative_to(ROOT)} from {result.relative_to(ROOT)}.")
 
 
 if __name__ == "__main__":

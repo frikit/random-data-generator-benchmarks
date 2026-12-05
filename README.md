@@ -79,9 +79,9 @@ Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_co
 `WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
 less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
-repository's paths and the locale arguments there, and writes `environment.md`: the protocol, the JDK, the heap and
-collector of the forks, the machine, its power source and mode, the commit of this repository and of core, and the
-library versions. Only a finished full run is moved into `results/`.
+repository's paths and the locale arguments there, and writes `environment.md`: when the run started, the protocol,
+the JDK, the heap and collector of the forks, the machine, its power source and mode, the commit of this repository
+and of core, and the library versions. Only a finished full run is moved into `results/`.
 
 ## Repository layout
 

@@ -82,7 +82,11 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
 A published run uses three forks, three warmup iterations and five measurement iterations of one second each, one
 thread, and the JMH GC profiler, so each score has a confidence interval and an allocation figure
 (`scripts/run.sh`). `scripts/run.sh --quick` uses one fork and two measurement iterations; it checks that the
-pipeline works and writes to `build/quick/`, and `scripts/report.py` refuses its output.
+pipeline works and writes to `build/quick/`, and `scripts/report.py` refuses its output. It refuses every result
+that was not measured the way the results page says: an empty one, other fork or iteration counts, iterations that
+are not one second, more than one thread, a mode other than throughput, a unit other than ops/s, or no B/op from
+the GC profiler. The newest run is the one whose `environment.md` records the latest start time, whatever its
+directory is called.
 
 Compare runs only from the same otherwise idle machine, JDK major version, architecture, OS family, power mode and
 library versions; each run's `environment.md` records them, as far as the machine tells them: the power source and
@@ -94,5 +98,6 @@ when the tree had uncommitted changes. A result is not a regression budget for a
 ## Reading the results
 
 Higher ops/s is better; the error is JMH's 99.9% confidence interval, and rows whose intervals overlap are not
-told apart by this run. The `× random-data-generator` column divides a library's score by random-data-generator's
+told apart by this run. Scores and errors below 1,000 are printed with three significant digits, so that a slow
+batch keeps its decimals and a small error does not print as 0. The `× random-data-generator` column divides a library's score by random-data-generator's
 in the same row. Structural and semantic rows do different work and must not be compared with each other.

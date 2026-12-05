@@ -1,16 +1,18 @@
 """Remove machine details from a run's output, and write its environment.md.
 
 Usage: python3 -I scripts/redact.py <run directory> <repository root> --protocol <JMH options>
-           --include <benchmarks regex> --date <YYYY-MM-DD> --commit <the benchmarks' commit>
+           --include <benchmarks regex> --date <YYYY-MM-DD> --started <UTC time, YYYY-MM-DDTHH:MM:SSZ>
+           --commit <the benchmarks' commit>
        python3 -I scripts/redact.py --self-test
 
 A committed result names no home path, user name or host name: JMH records the JVM's path and arguments (Gradle
 passes the machine's locale among them), and jmh.txt ends with the path it was saved to. The package name
 io.github.frikit.rdg is public and stays, even where the login name is part of it.
 
-environment.md records what two runs must share to be compared: the protocol, the JDK, the heap and collector of
-the forks, the machine, its power source and mode, the commit of this repository and of core, and the library
-versions. What the machine does not tell is written as "not recorded", never guessed.
+environment.md records when the run started, by which scripts/report.py knows the newest run, and what two runs
+must share to be compared: the protocol, the JDK, the heap and collector of the forks, the machine, its power source
+and mode, the commit of this repository and of core, and the library versions. What the machine does not tell is
+written as "not recorded", never guessed.
 
 scripts/run.sh calls it on each run before moving the files into results/; scripts/check.sh runs --self-test.
 """
@@ -134,7 +136,7 @@ def machine():
     return f"{cpu}, {os.cpu_count()} logical cores", f"{memory // 1024 ** 2} GiB"
 
 
-def environment(entries, date, repo, protocol, include, commit, forks):
+def environment(entries, date, started, repo, protocol, include, commit, forks):
     jdks = sorted({f"{e.get('vmName')} {e.get('jdkVersion')} ({e.get('vmVersion')})" for e in entries})
     properties = dict(line.split("=", 1) for line in (repo / "gradle.properties").read_text().splitlines()
                       if "=" in line and not line.startswith("#"))
@@ -146,6 +148,7 @@ def environment(entries, date, repo, protocol, include, commit, forks):
         "",
         "| | |",
         "|:---|:---|",
+        f"| Started | {started} |",
         f"| Protocol | `{protocol}` |",
         f"| Benchmarks | `{include}`, {len(entries)} measured |",
         f"| JDK of the forks | {'; '.join(jdks)} |",
@@ -221,7 +224,7 @@ def main():
     parser = argparse.ArgumentParser(description="Remove machine details from a run and write its environment.md.")
     parser.add_argument("run", type=pathlib.Path, help="the directory that holds jmh.json and jmh.txt")
     parser.add_argument("repo", type=pathlib.Path, help="the repository root")
-    for option in ("protocol", "include", "date", "commit"):
+    for option in ("protocol", "include", "date", "started", "commit"):
         parser.add_argument("--" + option, required=True)
     options = parser.parse_args()
     run, repo = options.run, options.repo
@@ -232,7 +235,10 @@ def main():
     for name in ("jmh.json", "jmh.txt"):
         path = run / name
         path.write_text(redact(path.read_text(encoding="utf-8"), home, user, host, str(repo)), encoding="utf-8")
-    text = environment(entries, options.date, repo, options.protocol, options.include, options.commit, forks)
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", options.started):
+        sys.exit(f"--started must be a UTC time like 2026-12-05T14:03:22Z, not '{options.started}'.")
+    text = environment(entries, options.date, options.started, repo, options.protocol, options.include,
+                       options.commit, forks)
     (run / "environment.md").write_text(redact(text, home, user, host, str(repo)), encoding="utf-8")
 
 

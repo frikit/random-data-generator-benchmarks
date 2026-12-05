@@ -21,6 +21,8 @@ scripts/install_core.sh
 ./gradlew --console=plain spotlessCheck build || fail "formatting, compilation or a test (see above)"
 # The redaction that scripts/run.sh applies, on a sample whose login name is also part of the package name.
 python3 -I scripts/redact.py --self-test || fail "scripts/redact.py"
+# What scripts/report.py renders and what it refuses, on made-up results in a temporary directory.
+python3 -I scripts/report.py --self-test || fail "scripts/report.py"
 # Every name the docs give (paths, classes, commands, links) still exists, and llms.txt indexes every document.
 python3 -I scripts/verify_contributor_docs.py . || fail "the docs name something that does not exist"
 
@@ -53,7 +55,8 @@ mkdir -p "$smoke"
   -PjmhProtocol="$smoke_protocol" -PjmhOutput="$repo_root/$smoke" >/dev/null || fail "the jmh task did not run"
 [[ -s "$smoke/jmh.json" && -s "$smoke/jmh.txt" ]] || fail "the jmh task left no jmh.json and jmh.txt in '$smoke'"
 python3 -I scripts/redact.py "$smoke" "$repo_root" --protocol "$smoke_protocol" \
-  --include 'ValueBenchmark.firstName_rdg$' --date "$(date +%F)" --commit "not recorded" ||
+  --include 'ValueBenchmark.firstName_rdg$' --date "$(date +%F)" --started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --commit "not recorded" ||
   fail "scripts/redact.py on the output of a run"
 [[ -s "$smoke/environment.md" ]] || fail "scripts/redact.py wrote no environment.md"
 no_machine_detail "the output of a run" "$smoke"/*
