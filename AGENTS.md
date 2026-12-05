@@ -152,7 +152,8 @@ last. The user guides of every module are on the [documentation site](https://fr
 - `scripts/report.py` says `results/` holds something that is not a run, or that a run holds a fourth entry:
   `results/` holds only directories named `YYYY-MM-DD` by `scripts/run.sh`, each with its three files, and the
   empty `.gitkeep`. Move the entry out of `results/` (a `.DS_Store` too); never rename a run, and never keep a
-  second run of a day there under another name.
+  second run of a day there under another name: the heading of a run's `environment.md` holds its day, and
+  `scripts/report.py` refuses a directory that is named for another.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
   `<localRepository>` in `~/.m2/settings.xml` must go.

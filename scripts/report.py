@@ -10,9 +10,10 @@ Usage: python3 -I scripts/report.py              write RESULTS.md from the newes
 results/ holds one directory for each full run, under the name scripts/run.sh gave it, the day it measured as
 YYYY-MM-DD, and beside the runs only the empty .gitkeep. Anything else there is refused, whatever it holds: a
 directory under another name (a renamed run, a hidden one), a file, a link. Every run is checked before the page is
-written or compared, not only the newest: it holds jmh.json, jmh.txt and environment.md and nothing else, and it
-was measured as below. The newest run is the one whose environment.md records the latest start time, to the
-second.
+written or compared, not only the newest: it holds jmh.json, jmh.txt and environment.md and nothing else, its
+environment.md is headed with the day that is the directory's name and records one start, a UTC time that exists
+and is no more than a day from that local day, and it was measured as below. The newest run is the one that records
+the latest start, to the second.
 
 A result is rendered only if every benchmark in it was measured the way the page says: 3 forks, 3 warmup and 5
 measurement iterations of one second, one thread, one call per JMH operation, throughput in ops/s, with the GC
@@ -170,9 +171,27 @@ def checked(run):
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:
             sys.exit(f"results/{run.name}/ has no {file}, or an empty one, or a link in its place: {expected}. "
                      "Measure again with scripts/run.sh, or move the directory out of results/.")
-    started(run)
+    named_for_its_day(run)
     measured_as_run(run)
     return measured(run / "jmh.json")
+
+
+def named_for_its_day(run):
+    """Refuses a run whose directory is not named for the day that its environment.md is headed with.
+
+    scripts/run.sh gives one day, the local one, to the directory and to the heading, so a run that was renamed or
+    copied to another day, which would be a second run of its day in results/, no longer has the two alike. The
+    recorded start is in UTC and can fall on the day before or after the local one, in no time zone further.
+    """
+    if lines_of(run, "# ") != [f"# Environment of the run of {run.name}"]:
+        sys.exit(f"results/{run.name}/environment.md is not headed '# Environment of the run of {run.name}', and "
+                 "with that alone: scripts/run.sh names a run's directory for the day in that heading. Never "
+                 "rename a run or copy it to another day; move the directory out of results/.")
+    start = started(run)
+    if abs((datetime.date.fromisoformat(run.name) - datetime.date.fromisoformat(start[:10])).days) > 1:
+        sys.exit(f"results/{run.name}/environment.md records the start {start}, more than a day from {run.name}: "
+                 "a run's directory is named for the local day of its start, which is the UTC day or the one "
+                 "before or after it. Move the directory out of results/.")
 
 
 def newest_result(results):
@@ -306,9 +325,11 @@ def self_test():
     if any(FULL[key] != value for key, value in in_json.items()) or options["-opi"] != "1":
         sys.exit(f"report.py self-test failed: FULL_PROTOCOL ({full}) and FULL ({FULL}) name two protocols")
 
-    def write(root, name, entries, start, protocol=full, without=()):
+    def write(root, name, entries, start, protocol=full, without=(), heading=None):
+        """A made-up run as scripts/redact.py leaves one: headed with the day that is its directory's name."""
         (root / name).mkdir(parents=True)
-        text = ("# Environment\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
+        heading = f"# Environment of the run of {name}" if heading is None else heading
+        text = (heading + "\n\n| | |\n|:---|:---|\n" + (f"| Started | {start} |\n" if start else "")
                 + (f"| Protocol | `{protocol}` |\n" if protocol else ""))
         files = {"jmh.json": json.dumps(entries), "jmh.txt": "# Run complete.\n", "environment.md": text}
         for file in files:
@@ -520,6 +541,44 @@ def self_test():
                     newer_run_without_result)
     archive_refused("an older run without a start time", ("results/2026-12-01/", "no start time"),
                     older_run_without_start)
+
+    # A run's directory has the name of the day in the heading of its environment.md, which scripts/run.sh gives
+    # both. A run copied or renamed to another day, itself a day that exists, would be a second run of its day.
+    def copied_to_another_day(root):
+        write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z")
+        write(root, "2000-01-01", [one], "2026-12-05T10:00:00Z", heading="# Environment of the run of 2026-12-05")
+        write(root, "2026-12-06", [one], "2026-12-06T10:00:00Z")
+
+    def renamed_to_the_next_day(root):
+        write(root, "2026-12-06", [one], "2026-12-05T10:00:00Z", heading="# Environment of the run of 2026-12-05")
+        write(root, "2026-12-07", [one], "2026-12-07T10:00:00Z")
+
+    archive_refused("an older run copied to another day", ("results/2000-01-01/", "is not headed"),
+                    copied_to_another_day)
+    archive_refused("an older run renamed to the next day", ("results/2026-12-06/", "is not headed"),
+                    renamed_to_the_next_day)
+    for case, heading in (("no heading", ""), ("a heading without a day", "# Environment"),
+                          ("a heading of a day that does not exist", "# Environment of the run of 2026-12-99"),
+                          ("its heading twice", "# Environment of the run of 2026-12-05\n" * 2),
+                          ("a second heading", "# Environment of the run of 2026-12-05\n\n# Environment"),
+                          ("a heading that goes on", "# Environment of the run of 2026-12-05 and 2026-12-06"),
+                          ("a heading after a space", " # Environment of the run of 2026-12-05"),
+                          ("a heading of the second level", "## Environment of the run of 2026-12-05")):
+        archive_refused(f"a run with {case}", ("results/2026-12-05/", "is not headed"),
+                        lambda root, heading=heading: write(root, "2026-12-05", [one], "2026-12-05T10:00:00Z",
+                                                            heading=heading))
+    # The directory has the local day and the start is in UTC: east of Greenwich a run after local midnight
+    # started on the UTC day before, west of it a run in the evening started on the UTC day after. Both are runs.
+    for start in ("2026-12-04T23:30:00Z", "2026-12-04T10:00:00Z", "2026-12-06T01:30:00Z", "2026-12-06T11:59:59Z"):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write(root, "2026-12-05", [one], start)
+            if f"started on {start[:10]} at {start[11:16]} UTC" not in render(newest_result(root)):
+                sys.exit(f"report.py self-test failed: the run of 2026-12-05 that started at {start} is not rendered")
+    # No time zone puts the local day two days from the UTC one.
+    for start in ("2026-12-03T23:59:59Z", "2026-12-07T00:00:00Z", "2027-12-05T10:00:00Z"):
+        refused(f"a run of 2026-12-05 that records the start {start}", [one], "more than a day from 2026-12-05",
+                start=start)
 
     # A start that no calendar has would be later, as text, than every real one of its month.
     def older_run_with_an_impossible_start(root):

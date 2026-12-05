@@ -123,12 +123,15 @@ done
 # One benchmark through the steps of a run, in the build's own JVM and for a tenth of a second: the jmh task hands
 # JMH a regex and a result directory with a space in its name whole, the benchmark does not throw (-foe true, as
 # in scripts/run.sh: without it JMH goes on after a failure, exits with 0 and writes a result of no benchmark), the
-# result holds that benchmark and no other, and scripts/redact.py leaves three files that name no machine detail.
-# Nothing here is a measurement.
-smoke="$work/one benchmark"
+# result holds that benchmark and no other, and scripts/redact.py leaves three files that name no machine detail,
+# in a directory named for the day as scripts/run.sh names one, with an environment.md that scripts/report.py reads
+# as it reads a run's: its heading, its start and its protocol. Nothing here is a measurement.
+smoke_day="$(date +%F)"
+smoke_started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+smoke="$work/one benchmark/$smoke_day"
 smoke_benchmark="io.github.frikit.rdg.benchmarks.ValueBenchmark.firstName_rdg"
 smoke_protocol="-f 0 -wi 0 -i 1 -r 100ms -opi 1"
-rm -rf "$smoke"
+rm -rf "$work/one benchmark"
 mkdir -p "$smoke"
 ./gradlew --console=plain --quiet jmh -PjmhInclude="$smoke_benchmark\$" -PjmhProtocol="$smoke_protocol -foe true" \
   -PjmhOutput="$repo_root/$smoke" >/dev/null || fail "the jmh task failed, or the benchmark it ran threw"
@@ -141,10 +144,25 @@ if names != [sys.argv[2]]:
     sys.exit(f"jmh.json holds {names}, not the one benchmark {sys.argv[2]}")
 ' "$smoke/jmh.json" "$smoke_benchmark" || fail "the jmh task did not measure the one benchmark it was given"
 python3 -I scripts/redact.py "$smoke" "$repo_root" --protocol "$smoke_protocol" \
-  --include 'ValueBenchmark.firstName_rdg$' --date "$(date +%F)" --started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --include 'ValueBenchmark.firstName_rdg$' --date "$smoke_day" --started "$smoke_started" \
   --commit "not recorded" ||
   fail "scripts/redact.py on the output of a run"
 [[ -s "$smoke/environment.md" ]] || fail "scripts/redact.py wrote no environment.md"
+# What scripts/redact.py writes is what scripts/report.py reads: the checks of a run, on this directory.
+python3 -I -c '
+import pathlib, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, "scripts")
+import report
+run, started, protocol = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+report.named_for_its_day(run)
+if report.started(run) != started:
+    sys.exit(f"environment.md records the start {report.started(run)}, not {started}")
+rows = report.lines_of(run, "| Protocol |")
+if rows != [f"| Protocol | `{protocol}` |"]:
+    sys.exit(f"environment.md records the protocol as {rows}, not once as `{protocol}`")
+' "$smoke" "$smoke_started" "$smoke_protocol" ||
+  fail "scripts/report.py does not read the environment.md that scripts/redact.py wrote"
 no_machine_detail "the output of a run" "$smoke"
 
 # Everything under results/, whether or not it is in the directory of a run.
