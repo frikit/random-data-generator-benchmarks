@@ -109,6 +109,17 @@ if [[ ! -r "$scan/unreadable/2026-12-05/jmh.txt" ]]; then
 fi
 rm -rf "$scan"
 
+# The jmh task refuses -PjmhArgs, the one property it read before, and names the three that replaced it: taken
+# for a command that gives nothing, an old command would measure every benchmark. With --dry-run nothing runs
+# here, whether the property is refused or not.
+if said="$(./gradlew --console=plain --quiet --dry-run jmh -PjmhArgs=-l 2>&1)"; then
+  fail "the jmh task accepts -PjmhArgs"
+fi
+for property in jmhInclude jmhProtocol jmhOutput; do
+  [[ "$said" == *"-PjmhArgs"*"-P$property="* ]] ||
+    fail "the jmh task refuses -PjmhArgs without naming -P$property: $said"
+done
+
 # One benchmark through the steps of a run, in the build's own JVM and for a tenth of a second: the jmh task hands
 # JMH a regex and a result directory with a space in its name whole, the benchmark does not throw (-foe true, as
 # in scripts/run.sh: without it JMH goes on after a failure, exits with 0 and writes a result of no benchmark), the
