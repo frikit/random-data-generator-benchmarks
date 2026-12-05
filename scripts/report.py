@@ -77,8 +77,8 @@ def newest_result(results):
 
 
 def is_number(value):
-    # JMH writes "NaN" for a value it cannot compute.
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+    # A finite number: JMH writes the string "NaN" for a value it cannot compute, and JSON can hold NaN and Infinity.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def score(value):
@@ -121,8 +121,12 @@ def measured(path):
         if metric.get("scoreUnit") != "ops/s" or not is_number(metric.get("score")):
             sys.exit(f"{where}: the score of {name} is not a number of ops/s "
                      f"({metric.get('score')} {metric.get('scoreUnit')}).")
-        if entry.get("secondaryMetrics", {}).get("gc.alloc.rate.norm", {}).get("scoreUnit") != "B/op":
+        allocation = entry.get("secondaryMetrics", {}).get("gc.alloc.rate.norm")
+        if allocation is None:
             sys.exit(f"{where}: {name} has no B/op: the run was measured without the GC profiler.")
+        if allocation.get("scoreUnit") != "B/op" or not is_number(allocation.get("score")):
+            sys.exit(f"{where}: {name} has no number of B/op "
+                     f"({allocation.get('score')} {allocation.get('scoreUnit')}): the GC profiler gave no figure.")
         workload, _, library = name.partition("_")
         if workload not in WORKLOADS or not library:
             sys.exit(f"{where}: {name} is not <workload>_<library> with a workload this script names: "
@@ -237,6 +241,14 @@ def self_test():
         refused(root, "other-unit", [dict(one, primaryMetric={"score": 42.0, "scoreError": 0.5, "scoreUnit": "ns/op"})],
                 "not a number of ops/s")
         refused(root, "no-profiler", [dict(one, secondaryMetrics={})], "without the GC profiler")
+        # A B/op without a figure is refused: no score at all, JMH's "NaN", an infinite one. Zero is a figure.
+        for name, figure in (("no-allocation-score", {}), ("allocation-nan", {"score": "NaN"}),
+                             ("allocation-infinite", {"score": math.inf})):
+            profiled = {"gc.alloc.rate.norm": dict(figure, scoreUnit="B/op")}
+            refused(root, name, [dict(one, secondaryMetrics=profiled)], "no number of B/op")
+        write(root, "allocates-nothing", [entry("firstName_rdg", 100.0, 1.0, 0.0)], "2026-12-05T10:00:00Z")
+        if "| random-data-generator | 100 | 1.00 | 0 | 1.00 |" not in render(root / "allocates-nothing" / "jmh.json"):
+            sys.exit("report.py self-test failed: a benchmark that allocates nothing has no B/op of 0")
         refused(root, "unknown-workload", [entry("uuid_rdg", 100.0, 1.0)], "WORKLOADS")
         refused(root, "no-start-time", [one], "records no start time", start=None)
         try:
