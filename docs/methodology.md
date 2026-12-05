@@ -118,8 +118,10 @@ repository that was measured, with a note when the tree had uncommitted changes.
 answers when it is started once more with their heap and collector options. Where that answer could differ from
 what the forks had, the heap is `not recorded`, with the reason: `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or
 `_JAVA_OPTIONS` was set for the run (a JVM reads those before or after its command line, and `jmh.json` does not
-say), the forks had two options for one thing, or an option that `scripts/redact.py` does not know. Measure
-without those variables. A result is not a regression budget for another machine.
+say), the forks had two options for one thing, or any option that `scripts/redact.py` does not know to leave the
+heap alone, however it is written (it knows the system properties that Gradle gives a run; `-mx96m`, which the JVM
+reads as `-Xmx96m`, it does not). Measure without those variables. A result is not a regression budget for another
+machine.
 
 ## Reading the results
 
