@@ -5,7 +5,7 @@
 #
 # Usage: scripts/run.sh                       full run: 3 forks, 3 warmup and 5 measurement iterations of 1 s,
 #                                             one thread, with the GC profiler (about 25 minutes)
-#        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 3 minutes)
+#        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 5 minutes)
 #        scripts/run.sh [--quick] --include 'ObjectBenchmark.structural.*'
 #                                             only the benchmarks whose name matches the regex (a partial full
 #                                             run still ends in results/<date>/ and, as the newest run, becomes

@@ -68,7 +68,7 @@ Needs JDK 21 or later and an otherwise idle machine on mains power. JMH runs ins
 `./gradlew --stop` anywhere on the machine while a run is in progress ends it, and nothing of it is kept.
 
 ```bash
-scripts/run.sh --quick       # a smoke run of about 3 minutes; writes build/quick/, never results/
+scripts/run.sh --quick       # a smoke run of about 5 minutes; writes build/quick/, never results/
 scripts/run.sh               # the full run (about 25 minutes); writes results/<YYYY-MM-DD>/
 python3 -I scripts/report.py # RESULTS.md from the newest full run
 scripts/check.sh             # the gate: formatting, the tests, a run's steps on one benchmark, the committed results

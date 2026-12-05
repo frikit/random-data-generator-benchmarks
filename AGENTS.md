@@ -63,7 +63,7 @@ compared with the numbers beside it.
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
 - **While a measurement runs:** JMH runs inside a Gradle daemon, so a `./gradlew --stop` anywhere on the machine,
   from another checkout or an IDE, ends the run, and nothing of it is kept.
-- **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 3; a full `scripts/run.sh` about
+- **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 5; a full `scripts/run.sh` about
   25, on an otherwise idle machine.
 
 ## Repository layout

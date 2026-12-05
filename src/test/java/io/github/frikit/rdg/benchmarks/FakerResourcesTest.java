@@ -22,9 +22,9 @@ import org.junit.jupiter.api.TestFactory;
 import org.openjdk.jmh.annotations.Level;
 
 /**
- * JavaFaker and DataFaker each read their locale files from the same paths of the class path ({@code en/name.yml},
- * {@code en/address.yml} and 191 more), so on one class path one of them would read the other's files and be
- * measured on data it does not ship. Each must therefore return, in the benchmarks' class path, exactly what it
+ * JavaFaker and DataFaker each read their locale files from the same paths of the class path (192 of them are in
+ * both jars, {@code en/name.yml} and {@code en/address.yml} among them), so on one class path one of them would read
+ * the other's files and be measured on data it does not ship. Each must therefore return, in the benchmarks' class path, exactly what it
  * returns with the other's jar taken away: every benchmark method of the library, called five times on freshly
  * prepared state with its seed of 7, in both class paths.
  */

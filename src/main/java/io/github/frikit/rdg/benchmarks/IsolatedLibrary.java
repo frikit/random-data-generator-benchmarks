@@ -16,9 +16,9 @@ import java.util.List;
 /**
  * One library, loaded a second time so that the resources it reads are its own.
  *
- * <p>JavaFaker and DataFaker both read their locale files from the root of the class path ({@code /en/name.yml},
- * {@code /en/address.yml} and 191 more paths that both jars have), through the loader of their own classes. On one
- * class path the first jar wins, so one of the two would be measured on the other's files. This loader defines the
+ * <p>JavaFaker and DataFaker both read their locale files from the root of the class path, through the loader of
+ * their own classes, and 192 paths are in both jars, {@code /en/name.yml} and {@code /en/address.yml} among them. On
+ * one class path the first jar wins, so one of the two would be measured on the other's files. This loader defines the
  * classes of one library's packages itself, and the one class that calls the library for the benchmarks, and it
  * answers a resource lookup from the library's jar before it asks its parent. Every other class comes from the
  * parent, so what the caller returns, and the interface it implements, are the benchmarks' own.

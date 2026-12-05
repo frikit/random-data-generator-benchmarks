@@ -34,9 +34,8 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   the benchmark is sound while one iteration of one second makes fewer semantic users than a generator can give;
   `WorkloadTest` runs every semantic method through eight iterations of 40,000 users. Within an iteration the
   generator still keeps its unique values, which no other library here does: that is the library's default and is
-  measured as such. Building the generators takes a fraction of a millisecond and about 10 KB once the JVM is
-  warm, which does not show in the B/op column. The seed is 7 in every iteration, so each one generates the same
-  objects.
+  measured as such. Building the generators is not timed, and what it allocates does not show in the B/op column.
+  The seed is 7 in every iteration, so each one generates the same objects.
 - **The same objects.** The fixtures are JavaBeans (private fields, getters and setters, a no-argument
   constructor), the one shape every object library fills with its default strategy: PODAM leaves the fields of a
   public-field class null, and Easy Random and k-random leave the list of a record empty.
@@ -68,14 +67,15 @@ realistic values (semantic), and how fast a batch is made. Each row compares lib
   commons-lang3 3.5, 3.11 and 3.12.0 to 3.14.0; classgraph 4.8.164 and 4.8.184 to 4.8.194; objenesis 3.0.1 and 3.5
   to 3.6; slf4j-api 2.0.11 and 2.0.18 to 2.0.20; jakarta.validation-api 3.0.1 to 3.0.2; jspecify 1.0.0 to 1.0.1.
   JavaFaker's own snakeyaml, an Android build of 1.23, is replaced by snakeyaml 2.7 in `build.gradle.kts`.
-- **Each library's own data.** JavaFaker and DataFaker keep their locale files at the same paths (`en/name.yml`,
-  `en/address.yml` and 191 more), and each reads them through the class loader of its own classes, so on one class
-  path the library whose jar comes second would be measured on the other's files, whatever the order. Each of the
-  two is therefore loaded a second time, by a class loader of its own that answers a resource lookup from that
-  library's jar first (`IsolatedLibrary`), and the benchmarks call it through an interface (`Fakers`): one
-  interface call per benchmark call, with the whole workload behind it (`JavaFakerCalls`, `DataFakerCalls`).
-  `FakerResourcesTest` checks that every benchmark method of the two returns, seed for seed, what it returns with
-  the other library's jar taken off the class path. No other two libraries here read a path that both have.
+- **Each library's own data.** JavaFaker and DataFaker keep their locale files at the same paths (192 are in both
+  jars, `en/name.yml` and `en/address.yml` among them), and each reads them through the class loader of its own
+  classes, so on one class path the library whose jar comes second would be measured on the other's files,
+  whatever the order. Each of the two is therefore loaded a second time, by a class loader of its own that answers
+  a resource lookup from that library's jar first (`IsolatedLibrary`), and the benchmarks call it through an
+  interface (`Fakers`): one interface call per benchmark call, with the whole workload behind it
+  (`JavaFakerCalls`, `DataFakerCalls`). `FakerResourcesTest` checks that every benchmark method of the two
+  returns, seed for seed, what it returns with the other library's jar taken off the class path. No other two
+  jars of the class path share a resource path that a library reads.
 
 ## The protocol
 
