@@ -16,17 +16,18 @@ compared with the numbers beside it.
    are the only places that talk to agents; `llms.txt` is an index of the docs and says nothing else.
 2. **Conventional Commits**, one logical change per commit, factual messages with no trailers (`feat:`, `fix:`,
    `perf: results of <date>`, `build(deps):`, `docs:`). Never change the git identity (`git config user.*`).
-3. **Run `scripts/check.sh` before every commit.** It checks formatting, compiles, runs `WorkloadTest` under strict
-   dependency verification, and checks the committed results.
+3. **Run `scripts/check.sh` before every commit.** It checks formatting, compiles, runs the tests (`WorkloadTest`,
+   `FakerResourcesTest`) under strict dependency verification, and checks the committed results.
 4. **Never write or edit a number by hand.** `results/` holds only what `scripts/run.sh` wrote, and `RESULTS.md` only
    what `scripts/report.py` made from it. Never commit a `--quick` run, and never measure on a busy machine and
    publish it.
 5. **Performance only.** Compare how fast and how much memory, never which library is better at anything else; the
    README presents tables, not a ranking.
 6. **Fairness, for every library alike** ([docs/methodology.md](docs/methodology.md)): state prepared once per JMH
-   thread; the fixtures are JavaBeans; every list has `Fixtures.LIST_SIZE` elements; no field is left null;
-   structural and semantic workloads stay apart; a library without an equivalent workload has no method, not a
-   stand-in that does less. `WorkloadTest` must pass for every benchmark method; never weaken it to let one pass.
+   thread (only a state that grows with every call is built again for each iteration); the fixtures are JavaBeans;
+   every list has `Fixtures.LIST_SIZE` elements; no field is left null; structural and semantic workloads stay
+   apart; a library without an equivalent workload has no method, not a stand-in that does less. `WorkloadTest`
+   must pass for every benchmark method; never weaken it to let one pass.
 7. **jqwik is not used.** No jqwik module, and no library that depends on it: Fixture Monkey, which does, is left
    out (owner's decision, 2026-11-30). The test task runs the Jupiter engine only.
 8. **No machine detail in a committed result**: no home path, user name or host name, and the JDK's and the
@@ -60,7 +61,13 @@ compared with the numbers beside it.
   touches the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
-- **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 3; a full `scripts/run.sh` about
+- **While a measurement runs:** the `jmh` task starts JMH in a JVM of its own, a child of the Gradle daemon that
+  runs the build. Never stop that daemon: a `./gradlew --stop` stops the daemons of its own Gradle version that
+  are registered in its Gradle user home (by default `~/.gradle`), so it reaches a run from any checkout that
+  shares both, and no daemon of another version or another user home. An interrupted run leaves nothing in
+  `results/`, where `scripts/run.sh` moves only a finished run; its partial output stays under `build/`
+  (`build/run/`, or `build/quick/` for a quick run) until the next run of the same kind removes it.
+- **How long:** `scripts/check.sh` a few minutes; `scripts/run.sh --quick` about 5; a full `scripts/run.sh` about
   25, on an otherwise idle machine.
 
 ## Repository layout
@@ -72,9 +79,11 @@ compared with the numbers beside it.
 | `src/main/java/io/github/frikit/rdg/benchmarks/ValueBenchmark.java` | One value per call: first name, email, street address, full name, phone |
 | `src/main/java/io/github/frikit/rdg/benchmarks/ObjectBenchmark.java` | One object per call: flat and nested structural, flat semantic |
 | `src/main/java/io/github/frikit/rdg/benchmarks/BulkBenchmark.java` | Batches of 100 and 1000 |
+| `src/main/java/io/github/frikit/rdg/benchmarks/Fakers.java` | JavaFaker and DataFaker behind an interface, each in an `IsolatedLibrary` of its own so that it reads its own locale files; `JavaFakerCalls` and `DataFakerCalls` hold their workloads |
 | `src/test/java/io/github/frikit/rdg/benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
+| `src/test/java/io/github/frikit/rdg/benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
-| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` of each full run |
+| `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (start time, protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
 | `gradle.properties` | `coreVersion` and `coreRevision`: the core commit under test |
 
@@ -86,7 +95,7 @@ workload also needs its display name in `report.py`.
 ```bash
 export JAVA_HOME=/path/to/jdk-21
 scripts/check.sh                          # the gate; required before every commit
-./gradlew test                            # WorkloadTest only
+./gradlew test                            # the tests only
 scripts/run.sh --quick                    # smoke run, writes build/quick/
 scripts/run.sh --include 'ObjectBenchmark.*'   # part of a run
 scripts/update_verification_metadata.sh   # after a version change
@@ -136,6 +145,15 @@ last. The user guides of every module are on the [documentation site](https://fr
 - `scripts/check.sh` says `results/` names a machine path, the user or the host: the run was not redacted. Measure
   again with `scripts/run.sh`, which redacts what it writes; never edit a result by hand.
 - "RESULTS.md is stale": run `python3 -I scripts/report.py` and commit what it writes.
+- `scripts/report.py` refuses a result, or says a run under `results/` lacks a file or records no start time or
+  another protocol: the result was not measured with the full protocol, or the directory is not a run that
+  `scripts/run.sh` wrote. It checks every run under `results/`, not only the newest. Measure again or move the
+  directory out of `results/`; never edit the result or its `environment.md`.
+- `scripts/report.py` says `results/` holds something that is not a run, or that a run holds a fourth entry:
+  `results/` holds only directories named `YYYY-MM-DD` by `scripts/run.sh`, each with its three files, and the
+  empty `.gitkeep`. Move the entry out of `results/` (a `.DS_Store` too); never rename a run, and never keep a
+  second run of a day there under another name: the heading of a run's `environment.md` holds its day, and
+  `scripts/report.py` refuses a directory that is named for another.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
   `<localRepository>` in `~/.m2/settings.xml` must go.

@@ -64,27 +64,40 @@ kRandom (`io.github.frikit:krandom-*`) is random-data-generator's predecessor an
 
 ## Running
 
-Needs JDK 21 or later and an otherwise idle machine on mains power.
+Needs JDK 21 or later and an otherwise idle machine on mains power. The `jmh` task starts JMH in a JVM of its own,
+a child of the Gradle daemon that runs the build, so do not stop that daemon while a run is in progress: a
+`./gradlew --stop` stops the daemons of its own Gradle version that are registered in its Gradle user home (by
+default `~/.gradle`), so it reaches a run from any checkout that shares both, and no daemon of another version or
+another user home. An interrupted run leaves nothing in `results/`, where
+`scripts/run.sh` moves only a finished run; its partial output stays under `build/` (`build/run/`, or
+`build/quick/` for a quick run) until the next run of the same kind removes it.
 
 ```bash
-scripts/run.sh --quick       # a smoke run of about 3 minutes; writes build/quick/, never results/
+scripts/run.sh --quick       # a smoke run of about 5 minutes; writes build/quick/, never results/
 scripts/run.sh               # the full run (about 25 minutes); writes results/<YYYY-MM-DD>/
 python3 -I scripts/report.py # RESULTS.md from the newest full run
-scripts/check.sh             # the gate: formatting, compilation, WorkloadTest, the committed results
+scripts/check.sh             # the gate: formatting, the tests, a run's steps on one benchmark, the committed results
 git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && git push
 ```
 
-Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs `WorkloadTest`,
-which checks that every benchmark returns complete results, so no library is fast because it does less. JMH writes
+Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs the tests:
+`WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
+less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
-repository's paths and the locale arguments there, and only a finished full run is moved into `results/`.
+repository's paths and the locale arguments there, and writes `environment.md`: when the run started, the protocol,
+the JDK, the heap and collector of the forks, the machine, its power source and mode, the commit of this repository
+and of core, and the library versions. Only a finished full run is moved into `results/`, as a directory named for
+the day (`YYYY-MM-DD`): `results/` has room for one run of a day, and `scripts/run.sh` stops if today's is there.
+`scripts/report.py` and the gate refuse anything else under `results/` (a run under another name, a loose file, a
+Finder `.DS_Store`) and any fourth file in a run: move it out, and never rename a run.
 
 ## Repository layout
 
 | Path | What it is |
 |:---|:---|
-| `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries` and the `Fixtures` |
+| `src/main/java/.../benchmarks/` | `ValueBenchmark`, `ObjectBenchmark`, `BulkBenchmark`, the prepared `Libraries`, the `Fixtures`, and `Fakers`, which loads JavaFaker and DataFaker apart from each other |
 | `src/test/java/.../benchmarks/WorkloadTest.java` | Every benchmark method returns complete, varying results |
+| `src/test/java/.../benchmarks/FakerResourcesTest.java` | JavaFaker and DataFaker return what each returns without the other on the class path |
 | `scripts/` | `run.sh`, `redact.py`, `report.py`, `check.sh`, `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the docs check) |
 | `results/<YYYY-MM-DD>/` | Raw JMH output (`jmh.json`, `jmh.txt`) and `environment.md` of each full run |
 | `docs/` | [methodology.md](docs/methodology.md), [adding-a-library.md](docs/adding-a-library.md) |

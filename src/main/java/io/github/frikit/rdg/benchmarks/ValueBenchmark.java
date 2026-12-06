@@ -9,7 +9,6 @@ import io.github.frikit.rdg.generator.Generator;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.Generators;
 import java.util.Locale;
-import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import net.andreinc.mockneat.MockNeat;
 import net.andreinc.mockneat.abstraction.MockUnitString;
@@ -44,14 +43,16 @@ public class ValueBenchmark {
         final Generator<String> phone = Generators.ofPhoneNumber(config);
     }
 
+    /** DataFaker's {@code Faker}, seeded with 7, loaded so that it reads its own locale files ({@link Fakers}). */
     @State(Scope.Thread)
     public static class DataFakerState {
-        final net.datafaker.Faker faker = new net.datafaker.Faker(Locale.US, new Random(7L));
+        final Fakers.Values faker = Fakers.dataFakerValues();
     }
 
+    /** JavaFaker's {@code Faker}, seeded with 7, loaded so that it reads its own locale files ({@link Fakers}). */
     @State(Scope.Thread)
     public static class JavaFakerState {
-        final com.github.javafaker.Faker faker = new com.github.javafaker.Faker(Locale.US, new Random(7L));
+        final Fakers.Values faker = Fakers.javaFaker();
     }
 
     /** kotlin-faker, called from Java, in its default locale, {@code en}. */
@@ -79,12 +80,12 @@ public class ValueBenchmark {
 
     @Benchmark
     public String firstName_dataFaker(DataFakerState state) {
-        return state.faker.name().firstName();
+        return state.faker.firstName();
     }
 
     @Benchmark
     public String firstName_javaFaker(JavaFakerState state) {
-        return state.faker.name().firstName();
+        return state.faker.firstName();
     }
 
     @Benchmark
@@ -106,12 +107,12 @@ public class ValueBenchmark {
 
     @Benchmark
     public String email_dataFaker(DataFakerState state) {
-        return state.faker.internet().emailAddress();
+        return state.faker.email();
     }
 
     @Benchmark
     public String email_javaFaker(JavaFakerState state) {
-        return state.faker.internet().emailAddress();
+        return state.faker.email();
     }
 
     @Benchmark
@@ -133,12 +134,12 @@ public class ValueBenchmark {
 
     @Benchmark
     public String streetAddress_dataFaker(DataFakerState state) {
-        return state.faker.address().streetAddress();
+        return state.faker.streetAddress();
     }
 
     @Benchmark
     public String streetAddress_javaFaker(JavaFakerState state) {
-        return state.faker.address().streetAddress();
+        return state.faker.streetAddress();
     }
 
     @Benchmark
@@ -160,12 +161,12 @@ public class ValueBenchmark {
 
     @Benchmark
     public String fullName_dataFaker(DataFakerState state) {
-        return state.faker.name().fullName();
+        return state.faker.fullName();
     }
 
     @Benchmark
     public String fullName_javaFaker(JavaFakerState state) {
-        return state.faker.name().fullName();
+        return state.faker.fullName();
     }
 
     @Benchmark
@@ -187,12 +188,12 @@ public class ValueBenchmark {
 
     @Benchmark
     public String phone_dataFaker(DataFakerState state) {
-        return state.faker.phoneNumber().phoneNumber();
+        return state.faker.phone();
     }
 
     @Benchmark
     public String phone_javaFaker(JavaFakerState state) {
-        return state.faker.phoneNumber().phoneNumber();
+        return state.faker.phone();
     }
 
     @Benchmark

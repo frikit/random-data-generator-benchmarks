@@ -4,16 +4,18 @@
 # pipeline: it writes build/quick/ only, and its numbers are never published.
 #
 # Usage: scripts/run.sh                       full run: 3 forks, 3 warmup and 5 measurement iterations of 1 s,
-#                                             one thread, with the GC profiler (about 25 minutes)
-#        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 3 minutes)
+#                                             one thread, one operation per call, with the GC profiler (about 25
+#                                             minutes)
+#        scripts/run.sh --quick               1 fork, 1 warmup and 2 measurement iterations (about 5 minutes)
 #        scripts/run.sh [--quick] --include 'ObjectBenchmark.structural.*'
 #                                             only the benchmarks whose name matches the regex (a partial full
-#                                             run still ends in results/<date>/, and RESULTS.md says how many
-#                                             benchmarks it has)
+#                                             run still ends in results/<date>/ and, as the newest run, becomes
+#                                             RESULTS.md, which says how many benchmarks it has)
 #
-# Before measuring, it installs the pinned core (scripts/install_core.sh) and runs WorkloadTest, so that no library
-# is measured on results that are incomplete. JMH writes under build/; scripts/redact.py removes machine details
-# there, and only a finished full run is moved into results/. Keep the machine otherwise idle and on mains power.
+# Before measuring, it installs the pinned core (scripts/install_core.sh) and runs the tests, so that no library is
+# measured on results that are incomplete or on another library's data. JMH writes under build/; scripts/redact.py
+# removes machine details there, and only a finished full run is moved into results/. Keep the machine otherwise
+# idle and on mains power.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,17 +37,32 @@ while [[ $# -gt 0 ]]; do
 done
 
 date="$(date +%F)"
+# When the run started, in UTC: scripts/report.py takes the run that started last as the newest.
+started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# The commit that is measured, taken before anything is built.
+commit="$(git rev-parse HEAD 2>/dev/null || true)"
+if [[ -z "$commit" ]]; then
+  commit="not recorded"
+elif [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+  commit="$commit, with uncommitted changes"
+fi
 if [[ "$mode" == full ]]; then
   target="results/$date"
   if [[ -e "$target" ]]; then
-    echo "$target exists already: move it away or remove it, then run again." >&2
+    # A run is named for its day, so results/ has room for one run of a day, and scripts/report.py refuses a
+    # directory under results/ with any other name: the earlier run cannot stay there under a new one.
+    echo "$target exists already: move it out of results/ or remove it, then run again." >&2
     exit 1
   fi
   work="build/run"
-  protocol="-f 3 -wi 3 -i 5 -w 1s -r 1s -t 1 -prof gc"
+  # The options of a full run have one definition, in scripts/report.py, which accepts a run only if its
+  # environment.md records exactly them: 3 forks, 3 warmup and 5 measurement iterations of 1 s, one thread, one
+  # operation for each call (-opi 1, JMH's default, which jmh.json does not record), the GC profiler.
+  protocol="$(python3 -I scripts/report.py --protocol)"
+  [[ -n "$protocol" ]] || { echo "scripts/report.py --protocol gave no protocol." >&2; exit 1; }
 else
   work="build/quick"
-  protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1"
+  protocol="-f 1 -wi 1 -i 2 -w 1s -r 1s -t 1 -opi 1"
 fi
 
 scripts/require_java21.sh
@@ -54,9 +71,9 @@ scripts/install_core.sh
 
 rm -rf "$work"
 mkdir -p "$work"
-./gradlew --console=plain jmh \
-  -PjmhArgs="$include $protocol -foe true -rf json -rff $repo_root/$work/jmh.json -o $repo_root/$work/jmh.txt"
-python3 -I scripts/redact.py "$work" "$repo_root" "$protocol" "$include" "$date"
+./gradlew --console=plain jmh -PjmhInclude="$include" -PjmhProtocol="$protocol -foe true" -PjmhOutput="$repo_root/$work"
+python3 -I scripts/redact.py "$work" "$repo_root" \
+  --protocol "$protocol" --include "$include" --date "$date" --started "$started" --commit "$commit"
 
 if [[ "$mode" == full ]]; then
   mkdir -p results

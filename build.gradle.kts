@@ -48,21 +48,36 @@ tasks.test {
     useJUnitPlatform { includeEngines("junit-jupiter") }
 }
 
-// JMH through its own main class, as core's benchmarks do; scripts/run.sh passes the arguments (-PjmhArgs).
+// JMH through its own main class, as core's benchmarks do. scripts/run.sh passes the regex of the benchmarks
+// (-PjmhInclude), JMH's options (-PjmhProtocol, separated by spaces) and the directory that takes jmh.json and
+// jmh.txt (-PjmhOutput). The regex and the directory reach JMH as one argument each, so either may hold a space.
+// The task once took all of JMH's arguments in one property, -PjmhArgs. It refuses that property now, before
+// anything runs: a command that still gives it would otherwise measure every benchmark with JMH's own defaults.
 tasks.register<JavaExec>("jmh") {
     group = "benchmark"
     description = "Run the JMH benchmarks; scripts/run.sh is the way to start a run."
+    if (providers.gradleProperty("jmhArgs").isPresent) {
+        throw GradleException(
+            "The jmh task does not read -PjmhArgs any more. Give -PjmhInclude=<regex of the benchmarks>, " +
+                "-PjmhProtocol='<JMH options, separated by spaces>' and -PjmhOutput=<directory for jmh.json " +
+                "and jmh.txt> instead, or start the run with scripts/run.sh.",
+        )
+    }
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("org.openjdk.jmh.Main")
     javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    args(providers.gradleProperty("jmhInclude").orElse("io.github.frikit.rdg.benchmarks.*").get())
     args(
         providers
-            .gradleProperty("jmhArgs")
-            .orElse("io.github.frikit.rdg.benchmarks.*")
+            .gradleProperty("jmhProtocol")
+            .orElse("")
             .get()
             .split(" ")
             .filter(String::isNotBlank),
     )
+    providers.gradleProperty("jmhOutput").orNull?.let { output ->
+        args("-rf", "json", "-rff", "$output/jmh.json", "-o", "$output/jmh.txt")
+    }
 }
 
 spotless {

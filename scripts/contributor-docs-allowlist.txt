@@ -5,6 +5,10 @@ name jmh.json
 name jmh.txt
 name environment.md
 
+# Locale files inside the JavaFaker and DataFaker jars, which docs/methodology.md names.
+name en/name.yml
+name en/address.yml
+
 # The file that only imports AGENTS.md, and the environment.md of each run, which scripts/run.sh writes.
 unlisted CLAUDE.md
 unlisted results/*

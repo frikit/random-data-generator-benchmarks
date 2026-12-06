@@ -29,8 +29,8 @@ public class ObjectBenchmark {
     // ── structural, flat ──────────────────────────────────────────────────────────────────────────────
 
     @Benchmark
-    public User structuralUser_rdg(Libraries.Rdg state) {
-        return state.structuralUser.generate();
+    public User structuralUser_rdg(Libraries.RdgStructuralUser state) {
+        return state.generator.generate();
     }
 
     @Benchmark
@@ -61,8 +61,8 @@ public class ObjectBenchmark {
     // ── structural, nested ────────────────────────────────────────────────────────────────────────────
 
     @Benchmark
-    public Order structuralOrder_rdg(Libraries.Rdg state) {
-        return state.structuralOrder.generate();
+    public Order structuralOrder_rdg(Libraries.RdgStructuralOrder state) {
+        return state.generator.generate();
     }
 
     @Benchmark
@@ -93,13 +93,13 @@ public class ObjectBenchmark {
     // ── semantic, flat ────────────────────────────────────────────────────────────────────────────────
 
     @Benchmark
-    public User semanticUser_rdg(Libraries.Rdg state) {
-        return state.semanticUser.generate();
+    public User semanticUser_rdg(Libraries.RdgSemanticUser state) {
+        return state.generator.generate();
     }
 
     @Benchmark
     public User semanticUser_dataFaker(Libraries.DataFaker state) {
-        return state.user();
+        return state.faker.user();
     }
 
     @Benchmark
