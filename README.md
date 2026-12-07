@@ -33,7 +33,7 @@ each run's `environment.md`; they are bumped by hand, so check the date of a run
 
 | Library | Coordinates | Measured |
 |:---|:---|:---|
-| random-data-generator | `io.github.frikit:random-data-generator-core` | the core commit in `gradle.properties` until 1.0.0 |
+| random-data-generator | `io.github.frikit:random-data-generator-core` | the core commit in `gradle.properties` until its first release, 0.1.0 |
 | DataFaker | `net.datafaker:datafaker` | 3.0.0 |
 | JavaFaker | `com.github.javafaker:javafaker` | 1.0.2 (last release 2020-02, unmaintained) |
 | kotlin-faker | `io.github.serpro69:kotlin-faker` | 1.16.2, called from Java |
