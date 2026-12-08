@@ -4,7 +4,7 @@
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="io.github.frikit" name="random-data-generator-core" version="1\.0\.0-dev\.[0-9a-f]{12}" regex="true"/>
+         <trust group="io.github.frikit" name="random-data-generator-core" version="0\.1\.0-dev\.[0-9a-f]{12}" regex="true"/>
       </trusted-artifacts>
    </configuration>
    <components>

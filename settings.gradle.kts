@@ -39,9 +39,9 @@ if (!currentJava.isCompatibleWith(org.gradle.api.JavaVersion.VERSION_21)) {
 val coreVersion = providers.gradleProperty("coreVersion").get()
 if (coreVersion.contains("-dev.")) {
     val coreRevision = providers.gradleProperty("coreRevision").get()
-    if (coreVersion != "1.0.0-dev.${coreRevision.take(12)}") {
+    if (coreVersion != "0.1.0-dev.${coreRevision.take(12)}") {
         throw org.gradle.api.GradleException(
-            "coreVersion $coreVersion must be 1.0.0-dev.<the first 12 characters of coreRevision $coreRevision> " +
+            "coreVersion $coreVersion must be 0.1.0-dev.<the first 12 characters of coreRevision $coreRevision> " +
                 "(gradle.properties).",
         )
     }

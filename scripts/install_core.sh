@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs random-data-generator-core at coreRevision (gradle.properties) to Maven local as coreVersion, the
-# development version 1.0.0-dev.<first 12 characters of coreRevision>, where the build finds it until core is on
+# development version 0.1.0-dev.<first 12 characters of coreRevision>, where the build finds it until core is on
 # Maven Central (settings.gradle.kts). It builds a fresh clone of that commit: the sibling
 # checkout ${RDG_CORE_DIR:-../random-data-generator-core} when it has the commit, else GitHub. The checkout itself
 # is never touched. Core's own build and verification metadata produce the jar.
@@ -27,8 +27,8 @@ if [[ ! "$core_revision" =~ ^[0-9a-f]{40}$ ]]; then
   echo "coreRevision in gradle.properties must be a full 40-character commit SHA, not '$core_revision'." >&2
   exit 1
 fi
-if [[ "$core_version" != "1.0.0-dev.${core_revision:0:12}" ]]; then
-  echo "coreVersion $core_version must be 1.0.0-dev.${core_revision:0:12}, named after coreRevision." >&2
+if [[ "$core_version" != "0.1.0-dev.${core_revision:0:12}" ]]; then
+  echo "coreVersion $core_version must be 0.1.0-dev.${core_revision:0:12}, named after coreRevision." >&2
   exit 1
 fi
 
