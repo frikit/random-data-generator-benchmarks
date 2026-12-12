@@ -55,10 +55,13 @@ compared with the numbers beside it.
 
 - **A JDK 21 or later** as `JAVA_HOME` (on macOS, `/usr/libexec/java_home -v 21`).
 - **On `PATH`:** `git` and `python3` (`scripts/redact.py`, `scripts/report.py` and the documentation check).
-- **Network:** Maven Central and the Gradle Plugin Portal; GitHub when the core checkout lacks the pinned commit.
-- **Core:** `scripts/install_core.sh` (which `scripts/check.sh` runs) builds core at `coreRevision` from the sibling
-  checkout `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never
-  touches the checkout. `RDG_CORE_REINSTALL=1` builds it again.
+- **Network:** Maven Central and the Gradle Plugin Portal; GitHub when a development build of core is pinned and the
+  core checkout lacks its commit.
+- **Core:** `coreVersion` (`gradle.properties`) is the release 0.1.0, which the build takes from Maven Central, and
+  `scripts/install_core.sh` (which `scripts/check.sh` runs) does nothing. For a development build
+  (`0.1.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
+  `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never touches
+  the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
   worktree of the family shares. Never run two of it at once, and never two measurements at once.
 - **While a measurement runs:** the `jmh` task starts JMH in a JVM of its own, a child of the Gradle daemon that
@@ -85,7 +88,7 @@ compared with the numbers beside it.
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
 | `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (start time, protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
-| `gradle.properties` | `coreVersion` and `coreRevision`: the core commit under test |
+| `gradle.properties` | `coreVersion`: the core under test, the release 0.1.0 (with `coreRevision` for a development build) |
 
 Benchmark methods are named `<workload>_<library>`, and `scripts/report.py` reads them that way; a new library or
 workload also needs its display name in `report.py`.
@@ -107,8 +110,11 @@ scripts/update_verification_metadata.sh   # after a version change
 - **Changing a version:** edit `gradle/libs.versions.toml`, run `scripts/update_verification_metadata.sh`, review
   the diff of `gradle/verification-metadata.xml` (every added jar is explained by the change), run
   `scripts/check.sh`. Results measured before the change keep their versions in their `environment.md`.
-- **Moving the core under test:** change `coreRevision` and `coreVersion` (`0.1.0-dev.<first 12 characters>`)
-  together; the commit must be on core's `main`.
+- **Moving the core under test:** to another release, change `coreVersion` and run
+  `scripts/update_verification_metadata.sh`; to a development build, set `coreVersion`
+  (`0.1.0-dev.<first 12 characters>`) and `coreRevision` together, and the commit must be on core's `main`; its
+  locally built jar has no fixed checksum, so `gradle/verification-metadata.xml` needs the trust entry for it that
+  `scripts/update_verification_metadata.sh` writes into a new file.
 
 ## Definition of done
 

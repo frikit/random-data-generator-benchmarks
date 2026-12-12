@@ -11,9 +11,10 @@ io.github.frikit.rdg is public and stays, even where the login name is part of i
 
 environment.md records when the run started, by which scripts/report.py knows the newest run, and what two runs
 must share to be compared: the protocol, the JDK, the heap and collector of the forks, the machine, its power source
-and mode, the commit of this repository and of core, and the library versions. What the machine does not tell is
-written as "not recorded", never guessed. The heap is asked of the forks' JVM in one more start of it, which gets
-the heap and collector options of the forks and no other, so that it writes no file of its own and none of theirs.
+and mode, the commit of this repository, the version of core (and its commit for a development build), and the
+library versions. What the machine does not tell is written as "not recorded", never guessed. The heap is asked of
+the forks' JVM in one more start of it, which gets the heap and collector options of the forks and no other, so that
+it writes no file of its own and none of theirs.
 Where that start could answer something else than the forks had, it is not made and the heap is "not recorded",
 with the reason: JAVA_TOOL_OPTIONS, JDK_JAVA_OPTIONS or _JAVA_OPTIONS set for the run, two options for one thing
 among those of the forks, or an option not known here.
@@ -217,6 +218,11 @@ def environment(entries, date, started, repo, protocol, include, commit, forks):
                       if "=" in line and not line.startswith("#"))
     versions = dict(re.findall(r'^([a-z-]+) = "([^"]+)"', (repo / "gradle/libs.versions.toml").read_text(),
                                re.MULTILINE))
+    # A release from Maven Central is named by its version; a development build also by the core commit it was built
+    # from (coreRevision).
+    core = properties["coreVersion"]
+    if "coreRevision" in properties:
+        core += f", commit {properties['coreRevision']}"
     cpu, memory = machine()
     lines = [
         f"# Environment of the run of {date}",
@@ -234,7 +240,7 @@ def environment(entries, date, started, repo, protocol, include, commit, forks):
         f"| Memory | {memory} |",
         f"| Power | {power()} |",
         f"| random-data-generator-benchmarks | commit {commit} |",
-        f"| random-data-generator-core | {properties['coreVersion']}, commit {properties['coreRevision']} |",
+        f"| random-data-generator-core | {core} |",
         "",
         "Library versions measured (gradle/libs.versions.toml):",
         "",
