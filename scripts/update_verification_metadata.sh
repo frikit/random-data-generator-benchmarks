@@ -12,7 +12,8 @@ metadata="$repo_root/gradle/verification-metadata.xml"
 cd "$repo_root"
 
 scripts/require_java21.sh
-# The build needs the pinned core in Maven local; core's own build verifies what it resolves.
+# A released core comes from Maven Central and needs nothing here. A development build of core must be in Maven
+# local; scripts/install_core.sh builds it, and core's own build verifies what it resolves.
 scripts/install_core.sh
 
 if [[ ! -f "$metadata" ]]; then
