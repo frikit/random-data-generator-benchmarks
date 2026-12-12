@@ -59,7 +59,7 @@ compared with the numbers beside it.
   core checkout lacks its commit.
 - **Core:** `coreVersion` (`gradle.properties`) is the release 0.1.0, which the build takes from Maven Central, and
   `scripts/install_core.sh` (which `scripts/check.sh` runs) does nothing. For a development build
-  (`0.1.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
+  (`0.2.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
   `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never touches
   the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
@@ -112,9 +112,9 @@ scripts/update_verification_metadata.sh   # after a version change
   `scripts/check.sh`. Results measured before the change keep their versions in their `environment.md`.
 - **Moving the core under test:** to another release, change `coreVersion` and run
   `scripts/update_verification_metadata.sh`; to a development build, set `coreVersion`
-  (`0.1.0-dev.<first 12 characters>`) and `coreRevision` together, and the commit must be on core's `main`; its
-  locally built jar has no fixed checksum, so `gradle/verification-metadata.xml` needs the trust entry for it that
-  `scripts/update_verification_metadata.sh` writes into a new file.
+  (`<X.Y.Z>-dev.<first 12 characters>`, with `X.Y.Z` core's next release) and `coreRevision` together, and the
+  commit must be on core's `main`; its locally built jar has no fixed checksum, so `gradle/verification-metadata.xml`
+  needs the trust entry for it that `scripts/update_verification_metadata.sh` writes into a new file.
 
 ## Definition of done
 
@@ -139,8 +139,10 @@ Eight repositories under [github.com/frikit](https://github.com/frikit), checked
 | [random-data-generator-kotlin-examples](https://github.com/frikit/random-data-generator-kotlin-examples) | Showcase projects in Kotlin | core, kotlin |
 | [random-data-generator-scala-examples](https://github.com/frikit/random-data-generator-scala-examples) | Showcase projects in Scala | core, scala |
 
-Until a repository is on Maven Central, the repositories that build against it pin one of its merged commits, as a
-`0.1.0-dev.<sha12>` version that the install scripts build. A change that crosses repositories lands in this order:
+Every repository that builds against another one uses a released version of it from Maven Central. When it needs a
+merged change that is not released yet, it pins that commit as a development build instead, which the install scripts
+build: `<X.Y.Z>-dev.<sha12>`, where `X.Y.Z` is the next release of the pinned repository (its development line without
+`-SNAPSHOT`), for example `0.2.0-dev.<sha12>`. A change that crosses repositories lands in this order:
 core first, then each repository moves its pin to the merged commit (java before kotlin), the benchmarks and
 `-examples` repositories last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
 
