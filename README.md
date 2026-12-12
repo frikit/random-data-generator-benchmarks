@@ -33,7 +33,7 @@ each run's `environment.md`; they are bumped by hand, so check the date of a run
 
 | Library | Coordinates | Measured |
 |:---|:---|:---|
-| random-data-generator | `io.github.frikit:random-data-generator-core` | the core commit in `gradle.properties` until its first release, 0.1.0 |
+| random-data-generator | `io.github.frikit:random-data-generator-core` | 0.1.0, the release that `coreVersion` in `gradle.properties` names |
 | DataFaker | `net.datafaker:datafaker` | 3.0.0 |
 | JavaFaker | `com.github.javafaker:javafaker` | 1.0.2 (last release 2020-02, unmaintained) |
 | kotlin-faker | `io.github.serpro69:kotlin-faker` | 1.16.2, called from Java |
@@ -80,13 +80,14 @@ scripts/check.sh             # the gate: formatting, the tests, a run's steps on
 git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && git push
 ```
 
-Before measuring, `scripts/run.sh` installs the pinned core (`scripts/install_core.sh`) and runs the tests:
+Before measuring, `scripts/run.sh` calls `scripts/install_core.sh`, which installs core only when `coreVersion` is a
+development build (`0.1.0-dev.<commit>`; a release comes from Maven Central), and runs the tests:
 `WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
 less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the
 repository's paths and the locale arguments there, and writes `environment.md`: when the run started, the protocol,
-the JDK, the heap and collector of the forks, the machine, its power source and mode, the commit of this repository
-and of core, and the library versions. Only a finished full run is moved into `results/`, as a directory named for
+the JDK, the heap and collector of the forks, the machine, its power source and mode, the commit of this repository,
+the version of core (and its commit for a development build), and the library versions. Only a finished full run is moved into `results/`, as a directory named for
 the day (`YYYY-MM-DD`): `results/` has room for one run of a day, and `scripts/run.sh` stops if today's is there.
 `scripts/report.py` and the gate refuse anything else under `results/` (a run under another name, a loose file, a
 Finder `.DS_Store`) and any fourth file in a run: move it out, and never rename a run.
