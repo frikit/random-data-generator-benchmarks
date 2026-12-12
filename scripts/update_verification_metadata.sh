@@ -12,7 +12,8 @@ metadata="$repo_root/gradle/verification-metadata.xml"
 cd "$repo_root"
 
 scripts/require_java21.sh
-# The build needs the pinned core in Maven local; core's own build verifies what it resolves.
+# A released core comes from Maven Central and needs nothing here. A development build of core must be in Maven
+# local; scripts/install_core.sh builds it, and core's own build verifies what it resolves.
 scripts/install_core.sh
 
 if [[ ! -f "$metadata" ]]; then
@@ -25,7 +26,7 @@ if [[ ! -f "$metadata" ]]; then
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="io.github.frikit" name="random-data-generator-core" version="0\.1\.0-dev\.[0-9a-f]{12}" regex="true"/>
+         <trust group="io.github.frikit" name="random-data-generator-core" version="[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9a-f]{12}" regex="true"/>
       </trusted-artifacts>
    </configuration>
    <components>
