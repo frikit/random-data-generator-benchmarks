@@ -2,7 +2,7 @@
 # A released coreVersion (gradle.properties) comes from Maven Central, and this script does nothing. A development
 # build is built from its commit: this script installs random-data-generator-core at coreRevision to Maven local as
 # coreVersion, <X.Y.Z>-dev.<first 12 characters of coreRevision>, where X.Y.Z is core's next release (its
-# development line without -SNAPSHOT, for example 0.2.0-dev.<sha12>), and the build finds it there
+# development line without -SNAPSHOT, for example 0.3.0-dev.<sha12>), and the build finds it there
 # (settings.gradle.kts). It builds a fresh clone of that commit: the sibling
 # checkout ${RDG_CORE_DIR:-../random-data-generator-core} when it has the commit, else GitHub. The checkout itself
 # is never touched. Core's own build and verification metadata produce the jar.
