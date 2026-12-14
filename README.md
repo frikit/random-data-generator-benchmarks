@@ -33,7 +33,7 @@ each run's `environment.md`; they are bumped by hand, so check the date of a run
 
 | Library | Coordinates | Measured |
 |:---|:---|:---|
-| random-data-generator | `io.github.frikit:random-data-generator-core` | 0.1.0, the release that `coreVersion` in `gradle.properties` names |
+| random-data-generator | `io.github.frikit:random-data-generator-core` | 0.2.0, the release that `coreVersion` in `gradle.properties` names |
 | DataFaker | `net.datafaker:datafaker` | 3.0.0 |
 | JavaFaker | `com.github.javafaker:javafaker` | 1.0.2 (last release 2020-02, unmaintained) |
 | kotlin-faker | `io.github.serpro69:kotlin-faker` | 1.16.2, called from Java |
@@ -81,7 +81,7 @@ git add results RESULTS.md && git commit -m "perf: results of <YYYY-MM-DD>" && g
 ```
 
 Before measuring, `scripts/run.sh` calls `scripts/install_core.sh`, which installs core only when `coreVersion` is a
-development build (`0.2.0-dev.<commit>`; a release comes from Maven Central), and runs the tests:
+development build (`0.3.0-dev.<commit>`; a release comes from Maven Central), and runs the tests:
 `WorkloadTest`, which checks that every benchmark returns complete results, so no library is fast because it does
 less, and `FakerResourcesTest`, which checks that JavaFaker and DataFaker each read their own locale files. JMH writes
 under `build/`; `scripts/redact.py` replaces the home directory, the user and host names, the JDK's and the

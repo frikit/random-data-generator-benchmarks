@@ -57,9 +57,9 @@ compared with the numbers beside it.
 - **On `PATH`:** `git` and `python3` (`scripts/redact.py`, `scripts/report.py` and the documentation check).
 - **Network:** Maven Central and the Gradle Plugin Portal; GitHub when a development build of core is pinned and the
   core checkout lacks its commit.
-- **Core:** `coreVersion` (`gradle.properties`) is the release 0.1.0, which the build takes from Maven Central, and
+- **Core:** `coreVersion` (`gradle.properties`) is the release 0.2.0, which the build takes from Maven Central, and
   `scripts/install_core.sh` (which `scripts/check.sh` runs) does nothing. For a development build
-  (`0.2.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
+  (`0.3.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
   `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never touches
   the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` writes to `~/.m2/repository`, which every checkout and
@@ -88,7 +88,7 @@ compared with the numbers beside it.
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
 | `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (start time, protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
-| `gradle.properties` | `coreVersion`: the core under test, the release 0.1.0 (with `coreRevision` for a development build) |
+| `gradle.properties` | `coreVersion`: the core under test, the release 0.2.0 (with `coreRevision` for a development build) |
 
 Benchmark methods are named `<workload>_<library>`, and `scripts/report.py` reads them that way; a new library or
 workload also needs its display name in `report.py`.
@@ -142,7 +142,7 @@ Eight repositories under [github.com/frikit](https://github.com/frikit), checked
 Every repository that builds against another one uses a released version of it from Maven Central. When it needs a
 merged change that is not released yet, it pins that commit as a development build instead, which the install scripts
 build: `<X.Y.Z>-dev.<sha12>`, where `X.Y.Z` is the next release of the pinned repository (its development line without
-`-SNAPSHOT`), for example `0.2.0-dev.<sha12>`. A change that crosses repositories lands in this order:
+`-SNAPSHOT`), for example `0.3.0-dev.<sha12>`. A change that crosses repositories lands in this order:
 core first, then each repository moves its pin to the merged commit (java before kotlin), the benchmarks and
 `-examples` repositories last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
 
