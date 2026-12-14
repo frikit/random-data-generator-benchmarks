@@ -57,7 +57,7 @@ compared with the numbers beside it.
 - **On `PATH`:** `git` and `python3` (`scripts/redact.py`, `scripts/report.py` and the documentation check).
 - **Network:** Maven Central and the Gradle Plugin Portal; GitHub when a development build of core is pinned and the
   core checkout lacks its commit.
-- **Core:** `coreVersion` (`gradle.properties`) is the release 0.1.0, which the build takes from Maven Central, and
+- **Core:** `coreVersion` (`gradle.properties`) is the release 0.2.0, which the build takes from Maven Central, and
   `scripts/install_core.sh` (which `scripts/check.sh` runs) does nothing. For a development build
   (`0.2.0-dev.<sha12>` with `coreRevision`), it builds core at `coreRevision` from the sibling checkout
   `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never touches
@@ -88,7 +88,7 @@ compared with the numbers beside it.
 | `scripts/` | `run.sh` (measure), `redact.py` (machine details out), `report.py` (RESULTS.md), `check.sh` (the gate), `install_core.sh`, `update_verification_metadata.sh`, `verify_contributor_docs.py` (the names the docs give, and `llms.txt`) |
 | `results/<YYYY-MM-DD>/` | `jmh.json`, `jmh.txt` and `environment.md` (start time, protocol, JDK, fork heap, machine, power, commits, versions) of each full run |
 | `gradle/libs.versions.toml` | The version of every library measured |
-| `gradle.properties` | `coreVersion`: the core under test, the release 0.1.0 (with `coreRevision` for a development build) |
+| `gradle.properties` | `coreVersion`: the core under test, the release 0.2.0 (with `coreRevision` for a development build) |
 
 Benchmark methods are named `<workload>_<library>`, and `scripts/report.py` reads them that way; a new library or
 workload also needs its display name in `report.py`.
